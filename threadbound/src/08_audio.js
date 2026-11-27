@@ -22,7 +22,7 @@ const TBAudio = (function () {
   let ctx = null, dead = !AC, master, comp, sfxBus, musBus, sfxRev, musRev, sfxEcho, musEcho, revIn, echoIn, noiseBuf, silentBuf;
   let tenGain, tenOsc, tenOsc2, tenLast = -1;
   let active = 0, musVoices = 0, musicOn = true, paused = false, timer = null, curV = null;
-  let biomeName = null, layerFor = null, layer = null, inten = 0, windX = 0;
+  let biomeName = null, layerFor = null, layer = null, inten = 0, windX = 0, synthMusic = true;
 
   // per-name limits: minimum seconds between starts, max concurrent voices
   const GAP = { step: 0.06, drip: 0.12, land: 0.15, rope_snap_soft: 0.15, crumble: 0.12, plate: 0.08, lever: 0.1,
@@ -436,8 +436,8 @@ const TBAudio = (function () {
       const L = layer;
       if (!ctx || paused || ctx.state !== 'running' || !L || !musicOn || vol.music <= 0 || vol.master <= 0) return;
       const now = T(), ahead = now + 0.4;
-      if (due(L, 'nextNote', now, ahead)) { const len = melody(L, Math.max(L.nextNote, now + 0.02)); L.nextNote += len + rr(L.c.gap[0], L.c.gap[1]) / (1 + inten); }
-      if (due(L, 'nextPad', now, ahead)) { pad(L, Math.max(L.nextPad, now)); L.nextPad += rr(10, 16); }
+      if (synthMusic && due(L, 'nextNote', now, ahead)) { const len = melody(L, Math.max(L.nextNote, now + 0.02)); L.nextNote += len + rr(L.c.gap[0], L.c.gap[1]) / (1 + inten); }
+      if (synthMusic && due(L, 'nextPad', now, ahead)) { pad(L, Math.max(L.nextPad, now)); L.nextPad += rr(10, 16); }
       if (L.c.drips && due(L, 'nextDrip', now, ahead)) { ambDrip(L, Math.max(L.nextDrip, now)); L.nextDrip += rr(4, 11); }
       if (due(L, 'nextGust', now, ahead)) { gust(L, Math.max(L.nextGust, now)); L.nextGust += rr(8, 20); }
       if (L.c.ticks && due(L, 'nextTick', now, ahead)) { ticks(L, Math.max(L.nextTick, now)); L.nextTick += rr(5, 11); }
@@ -464,6 +464,9 @@ const TBAudio = (function () {
       ['master', 'music', 'sfx'].forEach(k => { const x = +v[k]; if (v[k] != null && isFinite(x)) vol[k] = clamp(x, 0, 1); });
       try { applyVol(0.04); } catch (e) {}
     },
+    // hooks for the recorded-music player (TBMusic): shares this context and the music bus (so sliders, stop/resume and suspend keep working)
+    ext() { return ctx && !dead ? { ctx, bus: musBus, running: ctx.state === 'running', musicOn } : null; },
+    setSynthMusic(on) { synthMusic = !!on; try { if (layer && layer.out) setP(layer.out.gain, synthMusic ? 1 : 0.28, 1.5); } catch (e) {} },
     getVolumes() { return { master: vol.master, music: vol.music, sfx: vol.sfx }; },
     play(name, opts) {
       if (dead || typeof name !== 'string' || !HAS.call(SFX, name)) return;

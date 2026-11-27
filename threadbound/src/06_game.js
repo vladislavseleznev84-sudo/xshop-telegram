@@ -33,7 +33,7 @@ class Game {
     this.vctx = this.view.getContext('2d'); this.hctx = this.hud.getContext('2d');
     this.scene = mkCanvas(2, 2); this.sctx = this.scene.getContext('2d');
     this.light = mkCanvas(2, 2); this.lctx = this.light.getContext('2d');
-    this.vig = mkCanvas(2, 2);
+    this.vig = mkCanvas(2, 2); this.bloom = mkCanvas(2, 2); this.makeGrain(); this.makeBayer();
     this.state = 'loading'; this.t = 0; this.fade = 1; this.fadeTo = 0; this.fadeSpeed = 1.2;
     this.cam = { x: 0, y: 0, zoom: 1, shx: 0, shy: 0 };
     this.parts = new Particles(260); this.rope = new Rope(14);
@@ -96,7 +96,7 @@ class Game {
     this.view.style.width = cssW + 'px'; this.view.style.height = cssH + 'px';
     this.view.style.left = ((iw - cssW) / 2) + 'px'; this.view.style.top = ((ih - cssH) / 2) + 'px';
     this.cssScale = S / dpr; this.offX = (iw - cssW) / 2; this.offY = (ih - cssH) / 2;
-    this.scene.width = VW; this.scene.height = VH; this.light.width = VW; this.light.height = VH;
+    this.bloom.width = Math.ceil(VW / 4); this.bloom.height = Math.ceil(VH / 4); this.scene.width = VW; this.scene.height = VH; this.light.width = VW; this.light.height = VH;
     this.hdpr = Math.min(dpr, 2); this.hud.width = Math.floor(iw * this.hdpr); this.hud.height = Math.floor(ih * this.hdpr); this.hud.style.width = iw + 'px'; this.hud.style.height = ih + 'px';
     // vignette
     this.vig.width = VW; this.vig.height = VH; const vc = this.vig.getContext('2d');
@@ -109,6 +109,11 @@ class Game {
     TBInput.safe = this.safe;
     TBInput.resize(iw, ih, dpr);
     if (this.world) this.snapCam();
+  }
+  makeGrain() { const c = mkCanvas(128, 128), x = c.getContext('2d'), im = x.createImageData(128, 128); for (let i = 0; i < 128 * 128; i++) { const v = Math.random() < 0.5 ? 0 : 255; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = (Math.random() * 22) | 0; } x.putImageData(im, 0, 0); this.grain = c; this.grainPat = this.sctx.createPattern(c, 'repeat'); }
+  makeBayer() { // 17 chunky ordered-dither masks for scene transitions
+    const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]; this.bayer = [];
+    for (let k = 0; k <= 16; k++) { const c = mkCanvas(8, 8), x = c.getContext('2d'); x.fillStyle = '#040108'; for (let i = 0; i < 16; i++) if (B[i] < k) x.fillRect((i % 4) * 2, ((i / 4) | 0) * 2, 2, 2); this.bayer.push(c); }
   }
   w2s(x, y) { return { x: this.offX + ((x - this.cam.x) - this.VW / 2) * this.cam.zoom * this.cssScale + this.VW / 2 * this.cssScale, y: this.offY + ((y - this.cam.y) - this.VH / 2) * this.cam.zoom * this.cssScale + this.VH / 2 * this.cssScale }; }
 
@@ -143,6 +148,7 @@ class Game {
         let n = 0; this.snapInput();
         while (acc >= 1 / 60 && n < 4) { this.update(1 / 60, n === 0); acc -= 1 / 60; n++; }
         if (n === 4) acc = 0;
+        this.syncMusic();
         this.render(dt);
         TBInput.endFrame();
       }
@@ -151,6 +157,28 @@ class Game {
     requestAnimationFrame(loop);
   }
   // read every edge-triggered flag exactly once per frame (TBInput clears a flag when it is read)
+  // which recorded track belongs to the current screen (falls back silently to the synth score if tracks are unavailable)
+  syncMusic() {
+    if (typeof TBMusic === 'undefined') return; const e = TBAudio.ext(); if (!e) return;
+    if (!this._mPre) { this._mPre = true; TBMusic.preload(['menu', 'cave', 'memory']); }
+    const st = this.state, ov = this.story && this.story.ov;
+    let want = 'menu';
+    if (st === 'play' || st === 'pause' || st === 'edit') want = 'cave';
+    else if (st === 'win' || st === 'win2') want = 'menu';
+    else if (st === 'story') want = ov && ov.kind === 'memory' ? 'memory' : (ov ? 'menu' : 'cave');
+    else if (st === 'settings') want = this.returnTo === 'pause' ? 'cave' : 'menu';
+    else if (st === 'help' || st === 'ach') want = this.returnTo === 'pause' ? 'cave' : 'menu';
+    const duck = (st === 'pause' || (st === 'settings' && this.returnTo === 'pause')) ? 0.4 : 1;
+    if (want !== this._mWant) {
+      const prev = this._mWant; this._mWant = want;
+      if (want === 'menu') TBMusic.play('menu', { vol: 1, fade: 3, only: true });
+      else if (want === 'cave') TBMusic.play('cave', { vol: 1, fade: prev === 'memory' ? 3.5 : 3, only: true });
+      else if (want === 'memory') TBMusic.play('memory', { vol: 1, fade: 2, only: true });
+    }
+    if (duck !== this._mDuck) { this._mDuck = duck; TBMusic.duck(duck, 0.5); }
+    if (st === 'play' || st === 'win') { const row = this.world.cy(this.world.a) / TS; TBMusic.setBright(st === 'win' ? 1 : clamp(1 - row / 150, 0, 1)); }
+    else TBMusic.setBright(st === 'menu' ? 0.6 : 0.5);
+  }
   snapInput() {
     const I = TBInput, F = this.inpF || (this.inpF = {});
     F.jumpPressed = I.jumpPressed; F.interactPressed = I.interactPressed; F.abilityPressed = I.abilityPressed; F.swapPressed = I.swapPressed;
@@ -288,6 +316,7 @@ class Game {
     const w = this.world; this.winT = 0; this.winStage = 0; this.state = 'win'; TBInput.uiMode = false; this.persist();
     this.camZoomT = 1.45; w.sol.celeb = w.umbra.celeb = 1; w.follow = false;
     if (this.story) this.story.onWin();
+    this._mWant = 'x';
   }
   updateWin(dt, first) {
     const w = this.world; this.winT += dt; if (this.story) this.story.update(dt); w.step(dt, { moveX: 0, moveY: 0, jumpPressed: false, jumpHeld: false, interactPressed: false, interactHeld: false, abilityPressed: false, swapPressed: false, followPressed: false });
@@ -302,7 +331,7 @@ class Game {
     const w = this.world; const total = w.save.time;
     this.unlock('clear'); if (w.deaths === 0) this.unlock('nodeath'); if (total < 600) this.unlock('swift');
     this.stats = { shards: w.shardsGot.size, shardsMax: w.shards.length, relics: w.relicsGot.size, relicsMax: w.relics.length, deaths: w.deaths, time: total };
-    this.persist(); this.setState('win2'); TBAudio.stopMusic(); if (this.story) this.story.cards = []; this.subs = []; this.bubbles = [];
+    this.persist(); this.setState('win2'); if (this.story) this.story.cards = []; this.subs = []; this.bubbles = [];
   }
 
   // ───────── rendering: scene ─────────
@@ -313,6 +342,7 @@ class Game {
     // 1 background
     sc.fillStyle = z.void; sc.fillRect(0, 0, VW, VH);
     this.drawBg(sc, camX, camY, row, z);
+    if (row > 100) { const g = sc.createLinearGradient(0, VH * 0.45, 0, VH); const a = clamp((row - 100) / 40, 0, 1) * (0.2 + 0.05 * Math.sin(t * 0.8)); g.addColorStop(0, 'rgba(255,90,40,0)'); g.addColorStop(1, `rgba(255,96,48,${a})`); sc.globalCompositeOperation = 'lighter'; sc.fillStyle = g; sc.fillRect(0, 0, VW, VH); sc.globalCompositeOperation = 'source-over'; }
     // 2 tiles
     sc.drawImage(this.tileCanvas, camX, camY, VW, VH, 0, 0, VW, VH);
     // illusions revealed
@@ -336,17 +366,22 @@ class Game {
     sc.globalAlpha = row < 40 ? 0.35 : 0.8; for (let x = -fo; x < VW; x += 512) sc.drawImage(fgs, x, 0);
     const fgb = this.bgs[row < 40 ? 'D' : row < 84 ? 'C' : row < 118 ? 'B' : 'A'].fgb; const fo2 = (Math.round(camX * 1.6) % 512 + 512) % 512;
     sc.globalAlpha = row < 40 ? 0.25 : 0.55; for (let x = -fo2; x < VW; x += 512) sc.drawImage(fgb, x, VH - 80 + Math.round(Math.sin(t * 0.3) * 0)); sc.globalAlpha = 1;
+    // wet puddles
+    if (this.level.puddles) for (const pd of this.level.puddles) { if (pd.x < camX - 20 || pd.x > camX + VW + 20 || pd.y < camY - 10 || pd.y > camY + VH + 10) continue; const x = Math.round(pd.x - camX), y = Math.round(pd.y - camY);
+      sc.globalAlpha = 0.55; R(sc, x, y, pd.w, 1, '#1c2a4a'); sc.globalAlpha = 0.8; R(sc, x + 2, y, pd.w - 4, 1, mix('#6a8ad0', pd.c, 0.4)); const sx = x + 2 + ((t * 5 + pd.x) % (pd.w - 4)) | 0; R(sc, sx, y, 2, 1, '#e8f4ff'); sc.globalAlpha = 1; }
     // fog (skipped on slow devices)
     if (!this.lowFx) this.drawFog(sc, camX, camY, z, t);
-    // vignette
+    // vignette + film grain
     sc.drawImage(this.vig, 0, 0);
+    if (!this.lowFx && this.grainPat && (this.frameN = (this.frameN || 0) + 1) % 2 === 0) { this._gx = (Math.random() * 128) | 0; this._gy = (Math.random() * 128) | 0; }
+    if (!this.lowFx && this.grainPat) { sc.save(); sc.translate(this._gx || 0, this._gy || 0); sc.fillStyle = this.grainPat; sc.fillRect(-(this._gx || 0), -(this._gy || 0), VW, VH); sc.restore(); }
     // fades & flash
     if (w.flash > 0) { sc.fillStyle = `rgba(255,240,220,${w.flash * 0.5})`; sc.fillRect(0, 0, VW, VH); }
     if (w.respawnT > 0) { const a = clamp(1 - w.respawnT / 1.15, 0, 1); sc.fillStyle = `rgba(6,2,12,${a * 0.9})`; sc.fillRect(0, 0, VW, VH); }
     // blit with zoom
     const vc = this.vctx; vc.imageSmoothingEnabled = false;
     const zm = c.zoom; if (!direct) { vc.fillStyle = '#000'; vc.fillRect(0, 0, VW, VH); const fw = VW / zm, fh = VH / zm; const f = this.zoomFocus(); const fx = clamp(f.x - fw / 2, 0, VW - fw), fy = clamp(f.y - fh / 2, 0, VH - fh); vc.drawImage(this.scene, fx, fy, fw, fh, 0, 0, VW, VH); }
-    if (this.fade > 0.001) { vc.fillStyle = `rgba(4,1,8,${this.fade})`; vc.fillRect(0, 0, VW, VH); }
+    if (this.fade > 0.001) { const k = Math.min(16, Math.ceil(this.fade * 16)); if (k >= 16) { vc.fillStyle = '#040108'; vc.fillRect(0, 0, VW, VH); } else { vc.fillStyle = vc.createPattern(this.bayer[k], 'repeat'); vc.fillRect(0, 0, VW, VH); } }
     this.drawHUD();
   }
   zoomFocus() { const w = this.world; const a = w.a; return { x: w.cx(a) - this.cam.x, y: w.cy(a) - this.cam.y }; }
@@ -355,7 +390,7 @@ class Game {
     const layers = key.length === 1 ? [[this.bgs[key], 1]] : [[this.bgs[key[1]], 1], [this.bgs[key[0]], clamp(zoneAt(row).t, 0, 1)]];
     const blend = (() => { if (key.length === 1) return 1; const [hi, lo] = [key[0], key[1]]; const ranges = { DC: [36, 50], CB: [68, 84], BA: [104, 120] }[key]; return clamp((row - ranges[0]) / (ranges[1] - ranges[0]), 0, 1); })();
     const draw = (L, a, far, mid) => {
-      for (const [img, pf, al] of [[L.far, 0.1, 1], [L.mid, 0.28, 0.9]]) {
+      for (const [img, pf, al] of [[L.far, 0.1, 1], [L.arch, 0.19, 0.85], [L.mid, 0.3, 0.9]]) {
         const ox = ((Math.round(camX * pf) % 512) + 512) % 512, oy = ((Math.round(camY * pf * 0.6) % 512) + 512) % 512;
         sc.globalAlpha = a * al; for (let x = -ox; x < this.VW; x += 512) for (let y = -oy; y < this.VH; y += 512) sc.drawImage(img, x, y);
       }
@@ -389,7 +424,7 @@ class Game {
     for (const d of w.doors) push(d.rx + d.rw / 2, d.ry + 10, 18, w.ch[d.ch] ? '#8affc0' : '#ff6a5a', 0.3);
     if (w.exit) push(w.exit.x * TS + 8, w.exit.y * TS + 8, 90 + Math.sin(t * 2) * 6, '#ffeaf8', 1.2);
     for (const p of w.plates) push(p.x * TS + 8, p.y * TS + 12, 16, p.pressed ? '#8affc0' : '#ffb04a', 0.4);
-    if (this.level.decor) for (const d of this.level.decor) { if (d.x < camX - 30 || d.x > camX + this.VW + 30 || d.y < camY - 30 || d.y > camY + this.VH + 30) continue; push(d.x, d.y, 22, d.col, 0.5 + 0.12 * Math.sin(t * 1.7 + d.x)); }
+    if (this.level.decor) for (const d of this.level.decor) { if (d.torch) { push(d.x, d.y + 2, 54 + Math.sin(t * 9 + d.x) * 3, d.col, 0.8); continue; } if (d.glow) { push(d.x, d.y, 26, d.col, 0.45 + 0.1 * Math.sin(t * 2 + d.x)); continue; } if (d.x < camX - 30 || d.x > camX + this.VW + 30 || d.y < camY - 30 || d.y > camY + this.VH + 30) continue; push(d.x, d.y, 22, d.col, 0.5 + 0.12 * Math.sin(t * 1.7 + d.x)); }
     return L;
   }
   drawLights(sc, camX, camY, z, t) {
@@ -404,6 +439,10 @@ class Game {
     lc.globalAlpha = 1; lc.globalCompositeOperation = 'source-over';
     sc.globalCompositeOperation = 'multiply'; sc.drawImage(this.light, 0, 0); sc.globalCompositeOperation = 'lighter';
     for (const l of L) if (l.a > 0.5 && l.r < 120) { sc.globalAlpha = Math.min(0.3, l.a * 0.16); sc.drawImage(lightSprite(l.col, true), l.x - l.r * 0.7, l.y - l.r * 0.7, l.r * 1.4, l.r * 1.4); }
+    // soft bloom: lights redrawn bigger into a tiny canvas, scaled up smoothly and added on top
+    const bc = this.bloom.getContext('2d'); bc.globalCompositeOperation = 'source-over'; bc.clearRect(0, 0, this.bloom.width, this.bloom.height); bc.globalCompositeOperation = 'lighter';
+    for (const l of L) if (l.a > 0.3) { bc.globalAlpha = Math.min(1, l.a * 0.8); bc.drawImage(lightSprite(l.col, true), (l.x - l.r * 1.4) / 4, (l.y - l.r * 1.4) / 4, l.r * 2.8 / 4, l.r * 2.8 / 4); }
+    bc.globalAlpha = 1; sc.globalCompositeOperation = 'lighter'; sc.globalAlpha = 0.34; sc.imageSmoothingEnabled = true; sc.drawImage(this.bloom, 0, 0, this.VW, this.VH); sc.imageSmoothingEnabled = false;
     sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over';
   }
   drawEntitiesBack(sc, camX, camY, t) {
@@ -435,7 +474,10 @@ class Game {
     sc.restore();
   }
   drawEntitiesFront(sc, camX, camY, t) {
-    const w = this.world; const inView = (x, y, m) => x > camX - m && x < camX + this.VW + m && y > camY - m && y < camY + this.VH + m;
+    const w = this.world;
+    if (this.level.decor) for (const d of this.level.decor) { if (!d.torch || d.x < camX - 10 || d.x > camX + this.VW + 10 || d.y < camY - 20 || d.y > camY + this.VH + 20) continue;
+      const x = Math.round(d.x - camX), y = Math.round(d.y - camY), f = Math.sin(t * 11 + d.x * 0.7) > 0 ? 1 : 0, g = Math.sin(t * 7.3 + d.y) > 0.2 ? 1 : 0;
+      R(sc, x - 1, y - 2 - f, 3, 4 + f, d.col); R(sc, x, y - 4 - f - g, 1, 3 + g, mix(d.col, '#ffffff', 0.5)); R(sc, x, y - 1, 1, 2, '#fffbe8'); if (Math.sin(t * 5 + d.x) > 0.7) R(sc, x + (g ? 2 : -2), y - 6 - f, 1, 1, '#ffd8a0'); } const inView = (x, y, m) => x > camX - m && x < camX + this.VW + m && y > camY - m && y < camY + this.VH + m;
     // flames
     for (const l of w.lanterns) { if (!inView(l.x * TS, l.y * TS, 20) || l.glow < 0.05) continue; const x = l.x * TS - camX, y = l.y * TS - camY; const f = Math.sin(t * 11 + l.x) > 0 ? 1 : 0; sc.globalAlpha = l.glow; R(sc, x + 6, y + 6 - f, 4, 6 + f, '#ff9a3a'); R(sc, x + 7, y + 7 - f, 2, 4 + f, '#ffe29a'); R(sc, x + 7, y + 9, 2, 2, '#fffbe8'); sc.globalAlpha = 1; }
     for (const k of w.cps) { if (!inView(k.x * TS, k.y * TS, 20)) continue; const on = w.cpPos.id === k.id; const x = k.x * TS - camX, y = k.y * TS - camY; const f = Math.floor(t * 9 + k.x) % 2; if (on) { R(sc, x + 5, y - 1 - f, 6, 6 + f, '#ff8a3a'); R(sc, x + 6, y + f * 0, 4, 4, '#ffd27a'); R(sc, x + 7, y + 2, 2, 2, '#fff8e0'); } else { R(sc, x + 6, y + 3, 4, 2, '#4a5a8a'); R(sc, x + 7, y + 2, 2, 1, '#8aa0ff'); } }
@@ -465,7 +507,11 @@ class Game {
       if (c.anim === 'idle' && c.animT > 6 && !c.emoteKind) { pose.sy = 0.86; pose.sx = 1.1; pose.armL = pose.armR = -1; if (Math.sin(t * 0.9 + (c.id === 'sol' ? 0 : 2)) > 0.6) pose.eyes = 'closed'; }
       // shadow blob
       if (c.ground && !c.dead) { sc.globalAlpha = 0.28; R(sc, fx - 4, fy - 1, 8, 2, '#000'); sc.globalAlpha = 1; }
+      if (!c.dead) { sc.globalCompositeOperation = 'lighter'; sc.globalAlpha = c.id === 'sol' ? 0.30 : 0.22; const hs = lightSprite(c.id === 'sol' ? '#ffe2a0' : '#8d6cff', true); const hr = c.id === 'sol' ? 17 : 13; sc.drawImage(hs, fx - hr, fy - 6 - hr, hr * 2, hr * 2); sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over'; }
       drawCreature(sc, c.id, fx, fy, c.face || 1, pose, t + (c.id === 'umbra' ? 0.6 : 0));
+      if (!c.dead) { // orbiting motes: warm fireflies around Sol, dark wisps around Umbra
+        const n = c.id === 'sol' ? 3 : 2; for (let i = 0; i < n; i++) { const a = t * (c.id === 'sol' ? 1.6 : 1.1) + i * (6.283 / n) + (c.id === 'sol' ? 0 : 1.3); const rx = Math.round(fx + Math.cos(a) * (c.id === 'sol' ? 11 : 9)), ry = Math.round(fy - 7 + Math.sin(a * 1.3) * 7);
+          R(sc, rx, ry, 1, 1, c.id === 'sol' ? '#fff2b0' : '#b99cff'); if (c.id === 'sol') { sc.globalAlpha = 0.4; R(sc, rx - 1, ry, 3, 1, '#ffd060'); R(sc, rx, ry - 1, 1, 3, '#ffd060'); sc.globalAlpha = 1; } } }
       if (c === w.a && !c.dead && w.respawnT <= 0 && this.state === 'play') { // active marker
         const col = c.id === 'sol' ? '#ffe9a0' : '#b99cff'; const by = Math.round(fy - 26 + Math.sin(t * 4) * 1.5); R(sc, Math.round(fx) - 2, by, 5, 1, col); R(sc, Math.round(fx) - 1, by + 1, 3, 1, col); R(sc, Math.round(fx), by + 2, 1, 1, col);
       }

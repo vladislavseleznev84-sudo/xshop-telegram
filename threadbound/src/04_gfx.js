@@ -69,7 +69,14 @@ function buildTileLayer(lv) {
         } else if (e < 1) col = top ? z.rim : mix2(z.rim, z.rimD, 0.55);
         else if (e < 2) col = mix2(z.rimD, z.rock, 0.35 + (top ? -0.1 : 0.1));
         else if (e < 3.5) col = mix2(z.rock, z.rimD, 0.2 + nv);
-        else { const k = clamp((depth - 3) / 22, 0, 1); col = mix2(mix2(z.rock, z.dark, 0.35), z.dark, k); }
+        else {
+          const k = clamp((depth - 3) / 22, 0, 1); col = mix2(mix2(z.rock, z.dark, 0.35), z.dark, k);
+          // strata, glowing ore veins and sparkle in the deep rock so big masses never look flat
+          const sv = vnoise(X * 0.07 + Y * 0.025, Y * 0.11, 5), vv = Math.abs(vnoise(X * 0.045, Y * 0.045 + 3, 9) - 0.5);
+          if (vv < 0.012 && depth > 9) col = mix2(col, z.accent, 0.38 * (1 - vv / 0.012) + 0.1);
+          else if (sv > 0.66 && depth > 6) col = mix2(col, z.rimD, 0.12);
+          if (depth > 8 && hash2(X, Y, 77) < 0.0016) col = mix2(z.accent, [255, 255, 255], 0.5);
+        }
         // texture
         const tv = 1 + nv * (t === T_BRICK ? 0.5 : 1);
         put(X, Y, [clamp(col[0] * tv, 0, 255), clamp(col[1] * tv, 0, 255), clamp(col[2] * tv, 0, 255)]);
@@ -112,8 +119,64 @@ function buildTileLayer(lv) {
       }
     }
   }
-  // glowing crystal clusters on ceilings / floors (also used as soft light sources)
+  // ---- props: crates, barrels, rails, mushrooms, rubble, chains, cobwebs, beams, wall torches ----
   lv.decor = [];
+  const busy = new Set(); for (const e of lv.ents) { const ex = Math.floor(e.x), ey = Math.floor(e.y); const w_ = e.w || 1, h_ = e.h || 1; for (let dy = -1; dy <= h_; dy++) for (let dx = -1; dx <= w_; dx++) busy.add((ex + dx) + ',' + (ey + dy)); }
+  const free = (x, y) => !busy.has(x + ',' + y);
+  const dark = (c, k) => mix(c, '#000000', k);
+  const crate = (x, y, w, h, zc) => { R(ctx, x, y, w, h, '#1a0c08'); R(ctx, x + 1, y + 1, w - 2, h - 2, '#6e4020'); R(ctx, x + 1, y + 1, w - 2, 1, '#b07a42'); R(ctx, x + 1, y + h - 2, w - 2, 1, '#4a2a14'); R(ctx, x + 1, y + 1, 1, h - 2, '#8a5a30'); for (let k = 0; k < w - 2; k++) { R(ctx, x + 1 + k, y + 1 + ((k * (h - 3)) / (w - 2) | 0), 1, 1, '#4a2a14'); } R(ctx, x + 2, y + 2, 1, 1, '#d8c8a8'); R(ctx, x + w - 3, y + h - 3, 1, 1, '#d8c8a8'); };
+  const barrel = (x, y, zc) => { R(ctx, x + 1, y, 8, 12, '#1a0c08'); R(ctx, x, y + 2, 10, 8, '#1a0c08'); R(ctx, x + 1, y + 1, 8, 10, '#7a4a24'); R(ctx, x + 1, y + 1, 2, 10, '#b57a40'); R(ctx, x + 7, y + 1, 2, 10, '#4a2a14'); R(ctx, x, y + 3, 10, 1, '#3a2a30'); R(ctx, x, y + 8, 10, 1, '#3a2a30'); R(ctx, x + 2, y + 3, 1, 1, '#d0c8c0'); };
+  const shroom = (x, y, zc, n) => { for (let k = 0; k < n; k++) { const sx = x + k * 5 - 4, h = 4 + (k * 7 + x) % 5, col = k % 2 ? zc.accent : mix(zc.accent, '#80ffe8', 0.6); R(ctx, sx + 1, y - h, 1, h, '#4a3a60'); R(ctx, sx - 1, y - h - 2, 5, 2, col); R(ctx, sx, y - h - 3, 3, 1, mix(col, '#ffffff', 0.5)); R(ctx, sx + 1, y - h - 1, 1, 1, '#ffffff'); } lv.decor.push({ x: x, y: y - 6, col: mix(zc.accent, '#80ffe8', 0.4), glow: 1 }); };
+  const rubble = (x, y, zc) => { for (let k = 0; k < 6; k++) { const rx = x + k * 2 - 6 + ((k * 5) % 3), rw = 2 + (k % 3), rh = 1 + (k % 2) + (k === 2 ? 1 : 0); R(ctx, rx, y - rh, rw, rh, dark(zc.rock, 0.25)); R(ctx, rx, y - rh, rw, 1, zc.rimD); } };
+  const rails = (x, y, tiles) => { R(ctx, x, y - 1, tiles * 16, 1, '#8a8a98'); R(ctx, x, y - 3, tiles * 16, 1, '#5a5a68'); for (let k = 0; k < tiles * 4; k++) { R(ctx, x + k * 4, y - 2, 2, 2, '#3a2418'); } };
+  const chain = (x, y, len) => { for (let k = 0; k < len; k++) { R(ctx, x + (k % 2), y + k * 2, 1, 2, k % 2 ? '#8a8aa0' : '#4a4a5e'); } R(ctx, x - 2, y + len * 2, 5, 2, '#3a3a4a'); R(ctx, x - 1, y + len * 2 + 2, 3, 1, '#6a6a7e'); };
+  const web = (x, y, dx) => { ctx.globalAlpha = 0.5; for (let k = 0; k < 9; k++) { R(ctx, x + dx * k, y, 1, 1, '#c8c8d8'); R(ctx, x, y + k, 1, 1, '#c8c8d8'); R(ctx, x + dx * (k >> 1), y + k - (k >> 1), 1, 1, '#c8c8d8'); } ctx.globalAlpha = 1; };
+  lv.puddles = []; let lastTorch = -99;
+  for (let ty = 3; ty < H - 3; ty++) {
+    const zc = zoneAt(ty), zone = ty > 84 ? 'mine' : ty > 50 ? 'crystal' : 'light';
+    for (let tx = 1; tx < W - 1; tx++) {
+      const t = T(tx, ty); const r = hash2(tx, ty, 61);
+      // floors
+      if (t === T_ROCK && open(tx, ty - 1) && T(tx, ty - 1) === T_AIR && free(tx, ty - 1) && T(tx - 1, ty - 1) !== T_SPIKE && T(tx + 1, ty - 1) !== T_SPIKE) {
+        const fx = tx * TS, fy = ty * TS;
+        if (r < 0.035 && zone === 'mine') crate(fx + 2, fy - 12, 12, 12, zc);
+        else if (r < 0.055 && zone === 'mine') { crate(fx + 1, fy - 10, 10, 10, zc); crate(fx + 5, fy - 19, 9, 9, zc); }
+        else if (r < 0.075 && zone === 'mine') barrel(fx + 3, fy - 12, zc);
+        else if (r < 0.12 && zone !== 'mine') shroom(fx + 8, fy, zc, 2 + ((tx * 3 + ty) % 3));
+        else if (r < 0.16) rubble(fx + 8, fy, zc);
+        else if (r > 0.9 && r < 0.93 && zone !== 'light' && T(tx - 1, ty - 1) === T_AIR && T(tx + 1, ty - 1) === T_AIR && T(tx, ty - 1) === T_AIR) lv.puddles.push({ x: fx + 2, y: fy - 1, w: 12, c: zc.accent });
+        else if (r < 0.19 && zone === 'mine' && T(tx + 1, ty) === T_ROCK && T(tx + 1, ty - 1) === T_AIR && free(tx + 1, ty - 1)) rails(fx, fy, 2);
+      }
+      // ceilings
+      if (t === T_ROCK && T(tx, ty + 1) === T_AIR && ty + 1 < H) {
+        const cx_ = tx * TS + 8, cy_ = (ty + 1) * TS;
+        if (r < 0.03 && zone !== 'light' && free(tx, ty + 1)) chain(cx_ - 1, cy_, 3 + ((tx * 7 + ty) % 5));
+        if (T(tx - 1, ty + 1) === T_ROCK && free(tx, ty + 1) && r > 0.7 && zone === 'mine') web(tx * TS, cy_, 1);
+        if (T(tx + 1, ty + 1) === T_ROCK && free(tx, ty + 1) && r > 0.7 && r < 0.78 && zone === 'mine') web(tx * TS + 15, cy_, -1);
+      }
+      // wall torches (mine + crystal lamps)
+      if (t === T_ROCK && ty - lastTorch > 6 && ty < H - 6 && r < 0.018 && free(tx, ty) && zone !== 'light') {
+        const side = T(tx + 1, ty) === T_AIR && T(tx + 1, ty - 1) === T_AIR ? 1 : T(tx - 1, ty) === T_AIR && T(tx - 1, ty - 1) === T_AIR ? -1 : 0;
+        if (side && T(tx + side, ty + 1) === T_AIR) {
+          const bx = side > 0 ? (tx + 1) * TS : tx * TS - 1; R(ctx, bx - (side > 0 ? 0 : 3), ty * TS + 8, 4, 2, '#2a140e'); R(ctx, bx - (side > 0 ? -1 : 2), ty * TS + 3, 2, 6, '#3a1c10'); R(ctx, bx - (side > 0 ? 0 : 3), ty * TS + 2, 4, 2, '#1c0e0a');
+          lv.decor.push({ x: bx + (side > 0 ? 2 : -2), y: ty * TS + 1, col: zone === 'mine' ? '#ff9a4a' : '#c59bff', torch: 1 }); lastTorch = ty; }
+      }
+    }
+  }
+  // timber arches across wide open spans (very dark, so they never read as platforms)
+  for (let ty = 8; ty < H - 6; ty += 1) {
+    if (ty > 112 || ty < 70) { if (!(ty > 118 || (ty > 84 && ty < 112))) continue; }
+    for (let tx = 2; tx < W - 8; tx++) {
+      if (!(T(tx - 1, ty) === T_ROCK && T(tx, ty) === T_AIR) || hash2(tx, ty, 71) > 0.05) continue;
+      let x2 = tx; while (x2 < W - 1 && T(x2, ty) === T_AIR && T(x2, ty - 1) === T_ROCK) x2++;
+      if (T(x2, ty) !== T_ROCK || x2 - tx < 6 || x2 - tx > 14) continue; let clear = true; for (let q = tx; q < x2 && clear; q++) if (!free(q, ty)) clear = false; if (!clear) continue;
+      const zc = zoneAt(ty); const wc = mix('#1a0c08', zc.rimD, 0.2), wl = mix(wc, zc.rim, 0.3);
+      R(ctx, tx * TS, ty * TS, (x2 - tx) * TS, 5, wc); R(ctx, tx * TS, ty * TS, (x2 - tx) * TS, 1, wl); R(ctx, tx * TS, ty * TS + 5, (x2 - tx) * TS, 1, dark(wc, 0.5));
+      for (let k = 0; k < 8; k++) { R(ctx, tx * TS + k, ty * TS + 5 + k, 2, 1, wc); R(ctx, x2 * TS - k - 2, ty * TS + 5 + k, 2, 1, wc); }
+      R(ctx, tx * TS, ty * TS - 2, 4, 9, wc); R(ctx, x2 * TS - 4, ty * TS - 2, 4, 9, wc);
+    }
+  }
+  // glowing crystal clusters on ceilings / floors (also used as soft light sources)
   for (let ty = 2; ty < H - 1; ty++) for (let tx = 1; tx < W - 1; tx++) {
     const t = T(tx, ty); if (t !== T_ROCK) continue;
     const r = hash2(tx, ty, 41); const down = open(tx, ty + 1), up = open(tx, ty - 1);
@@ -128,12 +191,13 @@ function buildTileLayer(lv) {
   }
   return cv;
 }
+function vnoise(x, y, seed) { const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy); const a = hash2(x0, y0, seed), b = hash2(x0 + 1, y0, seed), c = hash2(x0, y0 + 1, seed), d = hash2(x0 + 1, y0 + 1, seed); return lerp(lerp(a, b, sx), lerp(c, d, sx), sy); }
 function mix2(a, b, t) { t = clamp(t, 0, 1); return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; }
 
 // ───────── seamless parallax backgrounds ─────────
 function buildBgLayers(key) {
   const z = ZONES[key]; const S = 512;
-  const far = mkCanvas(S, S), mid = mkCanvas(S, S), fg = mkCanvas(S, 96);
+  const far = mkCanvas(S, S), mid = mkCanvas(S, S), fg = mkCanvas(S, 96), arch = mkCanvas(S, S);
   const rnd = rng(key.charCodeAt(0) * 977);
   const wrap = (ctx, fn, ox, oy) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) fn(dx, dy); };
   // far: soft glow + columns
@@ -150,6 +214,18 @@ function buildBgLayers(key) {
   for (let i = 0; i < 12; i++) {
     const x = rnd() * S, len = 30 + rnd() * 100, wd = 8 + rnd() * 14; const col = mix(z.void, z.rock, 0.5);
     wrap(c, (dx, dy) => { if (dy) return; for (let k = 0; k < len; k += 2) { const w2 = Math.max(2, Math.round(wd * (1 - k / len))); R(c, x + dx - w2 / 2, (i * 41) % 400 + k, w2, 2, col); } });
+  }
+  // arch: ruined arcades & buttresses between far and mid (depth)
+  c = arch.getContext('2d');
+  { const acol = mix(z.void, z.rock, 0.55), alit = mix(acol, z.rim, 0.35);
+    for (let i = 0; i < 4; i++) {
+      const cx = (i * 140 + rnd() * 60) | 0, r = 34 + (rnd() * 26 | 0), cy = (60 + rnd() * 300) | 0, th = 7;
+      for (let a = 0; a <= 180; a += 2) { const rad = a * Math.PI / 180; for (let k = 0; k < th; k++) { const rr_ = r - k; const x = cx - Math.cos(rad) * rr_, y = cy - Math.sin(rad) * rr_; for (const dx of [-S, 0, S]) R(c, x + dx, y, 2, 2, k === 0 ? alit : acol); } }
+      for (const sx of [cx - r, cx + r - th]) for (const dx of [-S, 0, S]) { R(c, sx + dx, cy, th, 90 + (rnd() * 60 | 0), acol); R(c, sx + dx, cy, 1, 100, alit); }
+      for (const dx of [-S, 0, S]) R(c, cx - r + dx - 6, cy + 90, r * 2 + 12, 5, acol);
+    }
+    for (let i = 0; i < 18; i++) { const x = rnd() * S, y = rnd() * S; R(c, x, y, 2 + (rnd() * 4 | 0), 1, alit); }
+    for (let i = 0; i < 7; i++) { const x = rnd() * S, y = rnd() * S, w = 3 + (rnd() * 3 | 0); R(c, x, y, w, w, z.accent); R(c, x - 1, y - 1, w + 2, w + 2, mix(acol, z.accent, 0.25)); }
   }
   // mid: timber scaffolds / crystals
   c = mid.getContext('2d');
@@ -193,7 +269,7 @@ function buildBgLayers(key) {
   const fgb = mkCanvas(S, 80); c = fgb.getContext('2d');
   for (let i = 0; i < 7; i++) { const x = rnd() * S, h = 14 + rnd() * 26, w = 60 + rnd() * 90; for (let k = 0; k < h; k++) { const ww = Math.round(w * Math.sqrt(1 - ((h - k) / h) ** 2)); for (const dx of [-S, 0, S]) R(c, x + dx - ww / 2, 80 - h + k, ww, 1, '#05010a'); } }
   for (let x = 0; x < S; x += 3) { const h = 4 + Math.round(hash2(x, 7, 9) * 8); R(c, x, 80 - h, 3, h, '#05010a'); }
-  return { far, mid, fg, fgb };
+  return { far, mid, fg, fgb, arch };
 }
 
 // ───────── lights ─────────
@@ -229,68 +305,70 @@ function blobRows(w, h) {
 }
 // pose: {sx,sy (squash/stretch), foot:[lx,ly,rx,ry], armL, armR, eyes:'open'|'closed'|'x'|'happy', tilt, flash, alpha, bob}
 function drawCreature(ctx, id, fx, fy, face, pose, t) {
-  const P = CPAL[id];
+  const P = CPAL[id], sol = id === 'sol';
   const sx = pose.sx || 1, sy = pose.sy || 1;
-  const bw = Math.round(11 * sx), bh = Math.round(10 * sy);
+  const bw = Math.round(12 * sx), bh = Math.round(11 * sy);
   const bob = pose.bob || 0;
-  const bx = Math.round(fx), by = Math.round(fy - 2 + bob); // bottom of body
-  const top = by - bh;
+  const bx = Math.round(fx), by = Math.round(fy - 2 + bob); // bottom of the body
+  const top = by - bh, cxp = bx;
   const rows = blobRows(bw, bh);
-  const cxp = bx;
   const flash = pose.flash;
   const C = (c) => (flash ? '#ffffff' : c);
   ctx.globalAlpha = pose.alpha === undefined ? 1 : pose.alpha;
-  // feet
+  const mv = Math.max(-1, Math.min(1, (pose.vx || 0) / 90)); // scarf / tail drift
+  // ── tail (Umbra): three segments with a glowing tip; Sol has a tiny warm tail flick
+  if (!sol) {
+    for (let k = 0; k < 4; k++) { const wv = Math.sin(t * 3.2 - k * 0.9) * (1 + k * 0.5); const tx = cxp - face * (6 + k * 2) - Math.round(mv * k), ty = by - 4 - k * 2 + Math.round(wv * 0.6);
+      R(ctx, tx - 1, ty - 1, 3, 3, C(P.out)); R(ctx, tx, ty, 2, 2, C(k === 3 ? '#c8b0ff' : P.shade)); if (k === 3) R(ctx, tx, ty, 1, 1, C('#ffffff')); }
+  } else { const wv = Math.round(Math.sin(t * 5) * 1); R(ctx, cxp - face * 7, by - 5 + wv, 2, 2, C(P.out)); R(ctx, cxp - face * 7, by - 5 + wv, 1, 1, C(P.acc)); }
+  // ── feet
   const f = pose.foot || [0, 0, 0, 0];
-  R(ctx, cxp - 4 + f[0], by - 1 + f[1], 3, 3, C(P.out)); R(ctx, cxp - 4 + f[0], by - 1 + f[1], 2, 2, C(P.accD));
-  R(ctx, cxp + 1 + f[2], by - 1 + f[3], 3, 3, C(P.out)); R(ctx, cxp + 1 + f[2], by - 1 + f[3], 2, 2, C(P.acc));
-  // tail / back arm (umbra tail, sol none)
-  if (id === 'umbra') { const tw = Math.sin(t * 4) * 1; R(ctx, cxp - face * 7, by - 5 + tw, 3, 2, C(P.out)); R(ctx, cxp - face * 8, by - 6 + tw, 2, 2, C(P.acc)); }
-  // body
+  R(ctx, cxp - 5 + f[0], by - 1 + f[1], 4, 3, C(P.out)); R(ctx, cxp - 4 + f[0], by - 1 + f[1], 2, 2, C(P.accD));
+  R(ctx, cxp + 1 + f[2], by - 1 + f[3], 4, 3, C(P.out)); R(ctx, cxp + 2 + f[2], by - 1 + f[3], 2, 2, C(P.acc));
+  // ── body: outline → base → shading (lit from the upper left) with a dither band
+  for (let y = 0; y < bh; y++) { const hw = rows[y]; const x0 = Math.round(cxp - hw), w = Math.round(hw * 2); if (w > 0) R(ctx, x0 - 1, top + y, w + 2, 1, C(P.out)); }
+  R(ctx, cxp - 3, top - 1, 6, 1, C(P.out));
   for (let y = 0; y < bh; y++) {
-    const hw = rows[y]; const x0 = Math.round(cxp - hw), w = Math.round(hw * 2);
-    if (w <= 0) continue;
-    R(ctx, x0 - 1, top + y, w + 2, 1, C(P.out));
+    const hw = rows[y]; const x0 = Math.round(cxp - hw), w = Math.round(hw * 2); if (w <= 0) continue;
+    const k = y / bh; const base = k > 0.6 ? P.shade : P.body;
+    R(ctx, x0, top + y, w, 1, C(base));
+    if (k > 0.5 && k <= 0.64) for (let q = 0; q < w; q += 2) R(ctx, x0 + q + (y & 1), top + y, 1, 1, C(P.shade)); // dither
+    if (k < 0.42) { const hl = Math.max(2, Math.round(w * 0.34)); R(ctx, x0 + (face > 0 ? 1 : w - 1 - hl), top + y, hl, 1, C(P.hi)); }
+    if (k > 0.3) R(ctx, x0 + (face > 0 ? w - 1 : 0), top + y, 1, 1, C(sol ? '#c9a878' : '#232a6e')); // shadow-side rim
   }
-  R(ctx, cxp - 2, top - 1, 5, 1, C(P.out));
-  for (let y = 0; y < bh; y++) {
-    const hw = rows[y]; const x0 = Math.round(cxp - hw), w = Math.round(hw * 2);
-    if (w <= 0) continue;
-    let col = P.body; if (y > bh * 0.62) col = P.shade;
-    R(ctx, x0, top + y, w, 1, C(col));
-    if (y < bh * 0.4 && w > 2) R(ctx, x0 + (face > 0 ? 1 : w - 3), top + y, 2, 1, C(P.hi));
-    if (y >= bh * 0.62 && id === 'umbra') R(ctx, x0 + w - 2, top + y, 2, 1, C(P.shade));
-  }
+  if (!sol) R(ctx, cxp + face * 2, top + 1, 2, 1, C(P.hi)); else R(ctx, cxp - face * 3, top + 2, 1, 1, C('#ffffff'));
   // belly marking
-  if (id === 'sol') { R(ctx, cxp - 2, top + bh - 5, 4, 3, C(P.hi)); }
-  else { R(ctx, cxp - 1 + face, top + bh - 6, 1, 4, C(P.acc)); R(ctx, cxp - 3 + face, top + bh - 5, 1, 2, C(P.accD)); R(ctx, cxp + 2 + face, top + bh - 5, 1, 2, C(P.accD)); }
-  // head tuft / ears
-  const sw = Math.sin(t * 3) > 0.6 ? 1 : 0;
-  if (id === 'sol') {
-    R(ctx, cxp - 1 + sw * -1, top - 4, 2, 3, C(P.out)); R(ctx, cxp - 1, top - 3, 1, 2, C(P.acc)); R(ctx, cxp + 1, top - 5, 2, 2, C(P.out)); R(ctx, cxp + 1, top - 4, 1, 1, C('#fff4b0'));
-    R(ctx, cxp - 4, top + 1, 1, 1, C(P.hi));
+  if (sol) { R(ctx, cxp - 2, top + bh - 5, 4, 3, C(P.hi)); R(ctx, cxp - 1, top + bh - 4, 2, 1, C('#fff')); }
+  else { R(ctx, cxp - 1 + face, top + bh - 6, 1, 4, C(P.acc)); R(ctx, cxp - 3 + face, top + bh - 5, 1, 2, C(P.accD)); R(ctx, cxp + 2 + face, top + bh - 5, 1, 2, C(P.accD)); R(ctx, cxp + face, top + bh - 7, 1, 1, C('#d8c8ff')); }
+  // ── scarf: a bright band with a fluttering end — instantly tells them apart
+  const sc1 = sol ? '#ffcf3f' : '#9a63ff', sc2 = sol ? '#e2931a' : '#5a34b8';
+  const sy0 = top + Math.round(bh * 0.5); const sw = Math.round(rows[Math.min(bh - 1, Math.round(bh * 0.5))] * 2);
+  R(ctx, cxp - (sw >> 1) - 1, sy0, sw + 2, 2, C(P.out)); R(ctx, cxp - (sw >> 1), sy0, sw, 1, C(sc1)); R(ctx, cxp - (sw >> 1), sy0 + 1, sw, 1, C(sc2));
+  { const fl = Math.sin(t * 7 + (sol ? 0 : 1.7)); const ex = cxp - face * ((sw >> 1) + 1), dir = -face; for (let k = 0; k < 3; k++) { const ox = ex + dir * (k + Math.round(-mv * 1.5 * face * -1)) , oy = sy0 + 1 + Math.round(fl * (k * 0.6)) + (k > 1 ? 1 : 0); R(ctx, ox, oy, 2, 2, C(P.out)); R(ctx, ox, oy, 1, 1, C(sc1)); } }
+  // ── head tuft / ears
+  const sw2 = Math.sin(t * 3) > 0.6 ? 1 : 0, ew = Math.round(Math.sin(t * 2.3 + 1) > 0.9 ? 1 : 0);
+  if (sol) {
+    R(ctx, cxp - 1 - sw2, top - 5, 3, 5, C(P.out)); R(ctx, cxp - sw2, top - 4, 1, 4, C(P.acc)); R(ctx, cxp + 1 - sw2, top - 7, 3, 3, C(P.out)); R(ctx, cxp + 1 - sw2, top - 6, 2, 2, C('#fff4b0')); R(ctx, cxp + 2 - sw2, top - 6, 1, 1, C('#ffffff'));
   } else {
-    R(ctx, cxp - 5, top - 3, 3, 4, C(P.out)); R(ctx, cxp - 4, top - 2, 1, 3, C(P.accD)); R(ctx, cxp + 2, top - 3, 3, 4, C(P.out)); R(ctx, cxp + 3, top - 2, 1, 3, C(P.accD));
-    R(ctx, cxp - 5, top - 4, 1, 1, C(P.acc)); R(ctx, cxp + 4, top - 4, 1, 1, C(P.acc));
+    R(ctx, cxp - 6, top - 4 - ew, 4, 5, C(P.out)); R(ctx, cxp - 5, top - 3 - ew, 2, 4, C(P.accD)); R(ctx, cxp - 5, top - 3 - ew, 1, 2, C(P.acc));
+    R(ctx, cxp + 2, top - 4, 4, 5, C(P.out)); R(ctx, cxp + 3, top - 3, 2, 4, C(P.accD)); R(ctx, cxp + 4, top - 3, 1, 2, C(P.acc));
   }
-  // eyes
-  const ey = top + Math.round(bh * 0.38); const ex = cxp + face * 2;
+  // ── eyes (glossy): big, with a highlight; Umbra's glow in the dark
+  const ey = top + Math.round(bh * 0.3); const ex = cxp + face * 2;
   const mode = pose.eyes || 'open';
-  const eo = [ex - 3 + (face > 0 ? 1 : 0), ex + 1 + (face > 0 ? 1 : 0)];
+  const eo = [ex - 4 + (face > 0 ? 1 : 0), ex + 1 + (face > 0 ? 1 : 0)];
   if (mode === 'open') {
-    for (const e of eo) { if (id === 'sol') { R(ctx, e, ey, 2, 3, C(P.eye)); R(ctx, e + (face > 0 ? 1 : 0), ey, 1, 1, '#ffffff'); } else { R(ctx, e - 1, ey - 1, 4, 4, C('#2a2f7a')); R(ctx, e, ey, 2, 2, C(P.eye)); R(ctx, e, ey, 1, 1, '#ffffff'); } }
-  } else if (mode === 'closed') { for (const e of eo) R(ctx, e, ey + 2, 3, 1, C(P.out)); }
-  else if (mode === 'happy') { for (const e of eo) { R(ctx, e, ey + 1, 1, 1, C(P.out)); R(ctx, e + 1, ey, 1, 1, C(P.out)); R(ctx, e + 2, ey + 1, 1, 1, C(P.out)); } }
+    for (const e of eo) { if (sol) { R(ctx, e, ey, 2, 4, C(P.eye)); R(ctx, e + (face > 0 ? 1 : 0), ey, 1, 1, '#ffffff'); R(ctx, e + (face > 0 ? 0 : 1), ey + 3, 1, 1, '#6a5a8a'); } else { R(ctx, e - 1, ey - 1, 4, 5, C('#242a78')); R(ctx, e, ey, 2, 3, C(P.eye)); R(ctx, e, ey, 1, 1, '#ffffff'); R(ctx, e + 1, ey + 2, 1, 1, C('#6fe3ff')); } }
+  } else if (mode === 'closed') { for (const e of eo) { R(ctx, e - 1, ey + 2, 4, 1, C(P.out)); } }
+  else if (mode === 'happy') { for (const e of eo) { R(ctx, e - 1, ey + 2, 1, 1, C(P.out)); R(ctx, e, ey + 1, 2, 1, C(P.out)); R(ctx, e + 2, ey + 2, 1, 1, C(P.out)); } }
   else if (mode === 'x') { for (const e of eo) { R(ctx, e, ey, 1, 1, C(P.out)); R(ctx, e + 2, ey, 1, 1, C(P.out)); R(ctx, e + 1, ey + 1, 1, 1, C(P.out)); R(ctx, e, ey + 2, 1, 1, C(P.out)); R(ctx, e + 2, ey + 2, 1, 1, C(P.out)); } }
-  // cheeks
-  if (mode === 'open' || mode === 'happy') { R(ctx, ex - 4 + (face > 0 ? 1 : 0), ey + 3, 2, 1, C(P.cheek)); R(ctx, ex + 3 + (face > 0 ? 1 : 0), ey + 3, 2, 1, C(P.cheek)); }
-  // arms
+  if (mode === 'open' || mode === 'happy') { R(ctx, ex - 5 + (face > 0 ? 1 : 0), ey + 4, 2, 1, C(P.cheek)); R(ctx, ex + 3 + (face > 0 ? 1 : 0), ey + 4, 2, 1, C(P.cheek)); if (sol) { R(ctx, ex - 5 + (face > 0 ? 1 : 0), ey + 5, 2, 1, C('#ff9a60')); R(ctx, ex + 3 + (face > 0 ? 1 : 0), ey + 5, 2, 1, C('#ff9a60')); } }
+  // ── arms
   const arm = (side, a) => {
     if (a === undefined || a === null) return;
-    const ax = cxp + side * (bw / 2 - 0.5), ay = top + bh * 0.5;
-    // a: angle -1 down .. 1 up (in vertical pixels offset)
+    const ax = cxp + side * (bw / 2 - 0.5), ay = top + bh * 0.55;
     const ox = Math.round(ax + side * 1), oy = Math.round(ay - a * 4);
-    R(ctx, ox - 1, oy - 1, 3, 3, C(P.out)); R(ctx, ox - (side < 0 ? 0 : 0), oy, 1, 1, C(P.acc)); R(ctx, ox, oy - 1, 1, 1, C(P.body));
+    R(ctx, ox - 1, oy - 1, 3, 3, C(P.out)); R(ctx, ox, oy - 1, 1, 2, C(P.body)); R(ctx, ox, oy + 1, 1, 1, C(P.acc));
   };
   arm(-1, pose.armL); arm(1, pose.armR);
   ctx.globalAlpha = 1;
@@ -298,7 +376,7 @@ function drawCreature(ctx, id, fx, fy, face, pose, t) {
 }
 // pose by animation state
 function poseFor(c, t, world) {
-  const a = c.anim, T = c.animT, p = { sx: 1, sy: 1, foot: [0, 0, 0, 0], eyes: 'open', bob: 0, armL: -1, armR: -1 };
+  const a = c.anim, T = c.animT, p = { sx: 1, sy: 1, foot: [0, 0, 0, 0], eyes: 'open', bob: 0, armL: -1, armR: -1, vx: c.vx };
   const blink = (Math.sin(t * 1.3 + (c.id === 'sol' ? 0 : 2)) > 0.985) || (Math.floor(t * 0.7 + (c.id === 'sol' ? 0 : 1.3)) % 5 === 0 && (t * 0.7) % 1 < 0.08);
   if (blink) p.eyes = 'closed';
   switch (a) {
