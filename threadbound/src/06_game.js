@@ -185,7 +185,7 @@ class Game {
     else if (st === 'win' || st === 'win2') want = 'menu';
     else if (st === 'story') want = ov && ov.kind === 'memory' ? 'memory' : (ov ? 'menu' : 'cave');
     else if (st === 'settings') want = this.returnTo === 'pause' ? 'cave' : 'menu';
-    else if (st === 'help' || st === 'ach') want = this.returnTo === 'pause' ? 'cave' : 'menu';
+    else if (st === 'help' || st === 'ach' || st === 'chapters') want = this.returnTo === 'pause' ? 'cave' : 'menu';
     const duck = (st === 'pause' || (st === 'settings' && this.returnTo === 'pause')) ? 0.4 : 1;
     if (want !== this._mWant) {
       const prev = this._mWant; this._mWant = want;
@@ -211,7 +211,7 @@ class Game {
     this.t += dt;
     this.fade += clamp(this.fadeTo - this.fade, -dt * this.fadeSpeed, dt * this.fadeSpeed);
     if (this.state === 'menu') { this.world.t += dt; this.world.chars.forEach((c) => { c.asleep = 0; this._idleAnim(c, dt); }); this.menuCam(dt); this.ambientFx(dt); this.parts.update(dt, this.world); return; }
-    if (this.state === 'pause' || this.state === 'settings' || this.state === 'ach' || this.state === 'win2' || this.state === 'help') { return; }
+    if (this.state === 'pause' || this.state === 'settings' || this.state === 'ach' || this.state === 'win2' || this.state === 'help' || this.state === 'chapters') { return; }
     if (this.state === 'story') { if (this.story) this.story.updateOverlay(dt, first); this.parts.update(dt, this.world); return; }
     if (this.state === 'win') { this.updateWin(dt, first); return; }
     if (this.state !== 'play') return;
@@ -323,6 +323,11 @@ class Game {
   }
   continueGame() {
     if (this.saved && this.saved.save && (this.saved.save.cp || this.saved.save.time > 5 || (this.saved.chapter || 1) > 1)) { this.loadChapter(this.saved.chapter || 1, this.saved.save); this.beginPlay(false); } else this.newGame();
+  }
+  // start any unlocked chapter fresh (chapter select / replay to find missing memories)
+  startChapter(n) {
+    if (!LEVELS[n - 1]) return; this.fadeTo = 1; this.fadeSpeed = 3;
+    this._pend = () => { this.loadChapter(n, null); if (n === 1) { try { localStorage.removeItem(SAVE_KEY + '_tmp'); } catch (e) {} } this.persist(); this.beginPlay(true); }; this._pendT = 0.35;
   }
   // go on to the next chapter (called from the chapter-complete screen)
   nextChapter() {

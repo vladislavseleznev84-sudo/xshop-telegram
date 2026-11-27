@@ -45,6 +45,7 @@ Object.assign(Game.prototype, {
     if (s === 'settings') this.drawSettings(h, W, H);
     if (s === 'ach') this.drawAch(h, W, H);
     if (s === 'help') this.drawHelp(h, W, H);
+    if (s === 'chapters') this.drawChapters(h, W, H);
     if (s === 'win2') this.drawWin2(h, W, H);
     if (s === 'story' && this.story) this.story.drawOverlay(h, W, H);
     if (this.story && s !== 'story') this.story.drawCards(h, W, H);
@@ -132,10 +133,11 @@ Object.assign(Game.prototype, {
     const title = 'THREADBOUND'; const g = h.createLinearGradient(cx - 200 * u, 0, cx + 200 * u, 0); g.addColorStop(0, '#ffe9a0'); g.addColorStop(0.5, '#ffb45a'); g.addColorStop(1, '#b08aff');
     h.shadowColor = 'rgba(255,170,80,0.65)'; h.shadowBlur = 24 * u; h.fillStyle = g; h.fillText(title, cx, tY); h.shadowBlur = 0; h.restore();
     this.T('Нить между нами', cx, tY + 40 * u, 17 * u, '#e8d8ff', 'center', 500);
-    const bw = 250 * u, bh = 42 * u, gap = 10 * u; let y = H * 0.4; const x = cx - bw / 2; let n = 0;
+    const bw = 250 * u, bh = 38 * u, gap = 8 * u; let y = H * 0.37; const x = cx - bw / 2; let n = 0;
     if (this.hasSave) { this.btn('Продолжить', x, y, bw, bh, () => this.beginContinue(), { size: 20 * u }); y += bh + gap; n++; }
     this.btn('Новая игра', x, y, bw, bh, () => this.beginNew(), { size: 20 * u }); y += bh + gap;
     this.btn('Настройки', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('settings'); }, { size: 20 * u }); y += bh + gap;
+    this.btn('Главы', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('chapters'); }, { size: 20 * u }); y += bh + gap;
     this.btn('Достижения', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('ach'); }, { size: 20 * u });
     this.T('Глава I · Забытая шахта', cx, H - 18, 12, 'rgba(232,216,255,0.6)', 'center', 500);
     this.btn('Как играть', W - 150 - ((this.safe && this.safe.r) || 0) - 16, H - 52, 150, 36, () => { this.returnTo = 'menu'; this.setState('help'); }, { size: 15, fill: 'rgba(24,12,40,0.55)' });
@@ -184,6 +186,21 @@ Object.assign(Game.prototype, {
       this.T(a.name, x + 40, y + rh * 0.34, 15 * u, got ? '#fff2d0' : '#a898c8', 'left', 700); this.T(a.desc, x + 40, y + rh * 0.72, 12 * u, got ? '#e8d8ff' : '#7a6a98', 'left', 500); });
     this.btn('Назад', W / 2 + 10, py + ph - 48, 150, 38, () => this.setState(this.returnTo || 'menu'), { size: 17 });
     if (this.story) this.btn('Финал (предпросмотр)', W / 2 - 200, py + ph - 48, 200, 38, () => this.story.openEndingChoice(true), { size: 14, fill: 'rgba(24,12,40,0.5)' });
+  },
+  chapterUnlocked(n) { if (n === 1) return true; const d = this.chaptersDone || {}; return !!d[n - 1] || (this.saved && (this.saved.chapter || 1) >= n); },
+  drawChapters(h, W, H) {
+    const u = clamp(H / 390, 0.75, 1.2); h.fillStyle = 'rgba(6,2,12,0.82)'; h.fillRect(0, 0, W, H);
+    const pw = Math.min(W - 30, 700), ph = H - 20, px = (W - pw) / 2, py = 10; this.panel(px, py, pw, ph, 'Главы');
+    const mem = this.story ? this.story.memoriesFound() : 0, memAll = Object.keys(STORY_DATA.memories).length;
+    this.T(`Воспоминания ${mem} / ${memAll}`, px + pw - 24, py + 26, 14 * u, '#d9c8ff', 'right', 700);
+    const rh = Math.min(54 * u, (ph - 110) / 5); const d = this.chaptersDone || {};
+    STORY_DATA.chapters.forEach((c, i) => { const n = i + 1, y = py + 46 + i * (rh + 4), open = this.chapterUnlocked(n) && !!LEVELS[i], done = d[n];
+      rr(h, px + 18, y, pw - 36, rh, 12); h.fillStyle = open ? 'rgba(255,200,90,0.12)' : 'rgba(255,255,255,0.04)'; h.fill();
+      h.beginPath(); h.arc(px + 44, y + rh / 2, 14 * u, 0, 6.283); h.fillStyle = done ? '#ffd23f' : open ? 'rgba(255,214,150,0.5)' : 'rgba(255,255,255,0.14)'; h.fill();
+      this.T(['I', 'II', 'III', 'IV', 'V'][i], px + 44, y + rh / 2 + 1, 13 * u, done ? '#3a2447' : '#fff', 'center', 800);
+      this.T(c.name || '', px + 72, y + rh * 0.36, 16 * u, open ? '#fff2d0' : '#8a7aa8', 'left', 700); this.T(open ? (done ? `Осколки ${done.shards}/${done.shardsMax} · Воспоминания ${done.relics}/3 · Падения ${done.deaths}` : (c.sub || '')) : (LEVELS[i] ? 'Откроется после предыдущей главы' : 'Скоро'), px + 72, y + rh * 0.74, 12 * u, open ? '#c8b8ff' : '#6a5a88', 'left', 500);
+      if (open) this.btn(done ? 'Заново' : 'Играть', px + pw - 18 - 110, y + rh * 0.16, 100, rh * 0.68, () => this.startChapter(n), { size: 14 * u }); });
+    this.btn('Назад', W / 2 - 70, py + ph - 42, 140, 34, () => this.setState(this.returnTo || 'menu'), { size: 16 });
   },
   drawHelp(h, W, H) {
     const u = clamp(H / 390, 0.75, 1.25); h.fillStyle = 'rgba(6,2,12,0.82)'; h.fillRect(0, 0, W, H);
