@@ -169,7 +169,7 @@ class Story {
     const o = this.ov, g = this.g; if (!o) return; const u = clamp(H / 390, 0.8, 1.25);
     if (o.kind === 'memory' || o.kind === 'epilogue') {
       const fa = clamp(o.t / 0.8, 0, 1); const sceneKey = o.kind === 'memory' ? o.m.scene : o.scene;
-      h.fillStyle = `rgba(4,1,10,${0.94 * fa})`; h.fillRect(0, 0, W, H);
+      h.fillStyle = `rgba(4,1,10,${0.99 * fa})`; h.fillRect(0, 0, W, H);
       const bw = Math.min(W * 0.7, H * 1.25), bh = bw * 9 / 16, bx = (W - bw) / 2, by = H * 0.08;
       if (!this.mc) { this.mc = mkCanvas(192, 108); this.mctx = this.mc.getContext('2d'); }
       const mc = this.mctx; mc.clearRect(0, 0, 192, 108); this.scene2(mc, sceneKey, o.kind === 'epilogue' ? o.t + o.page * 3 : o.t);
@@ -177,7 +177,7 @@ class Story {
       if (o.kind === 'memory') {
         g.T(`ВОСПОМИНАНИЕ · ${o.m.title.toUpperCase()}`, W / 2, by + bh + 22 * u, 13 * u, '#b9a0ff', 'center', 800);
         const a = clamp((o.t - 1.2) / 1.0, 0, 1); h.globalAlpha = a; g.T(o.m.line, W / 2, by + bh + 52 * u, 19 * u, '#fff2d6', 'center', 600); h.globalAlpha = 1;
-        if (o.t > 2.4) { h.globalAlpha = 0.5 + 0.4 * Math.sin(o.t * 4); g.T('коснись экрана', W / 2, H - 22 * u, 13 * u, '#c8b8ff', 'center', 500); h.globalAlpha = 1; }
+        if (o.t > 2.4) { h.globalAlpha = 0.5 + 0.4 * Math.sin(o.t * 4); g.T('коснись экрана', W / 2, H - 10 * u, 12 * u, '#c8b8ff', 'center', 500); h.globalAlpha = 1; }
         g.T(`${this.memoriesFound()} / ${Object.keys(STORY_DATA.memories).length}`, bx + bw - 6, by + 14, 13 * u, '#ffd98a', 'right', 800);
       } else {
         const a = clamp(o.t / 1.2, 0, 1); h.globalAlpha = a; g.T(o.pages[o.page], W / 2, by + bh + 46 * u, 20 * u, '#fff2d6', 'center', 600); h.globalAlpha = 1;

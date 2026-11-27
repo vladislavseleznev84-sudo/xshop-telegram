@@ -19,6 +19,19 @@ html,body{margin:0;padding:0;height:100%;background:#05010a;overflow:hidden;touc
 <script>
 ${js}
 </script></body></html>`;
+const frag = `<title>Threadbound</title>
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;padding:0;height:100%;background:#05010a;color:#ffe3a6;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+#view{position:fixed;image-rendering:pixelated;image-rendering:-webkit-optimize-contrast;image-rendering:pixelated;background:#000}
+#hud{position:fixed;left:0;top:0;touch-action:none}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#ffe3a6;font:700 18px system-ui,sans-serif;letter-spacing:.1em;background:#05010a}
+</style>
+<canvas id="view"></canvas><canvas id="hud"></canvas><div id="loading">THREADBOUND · загрузка…</div>
+<script>
+${js}
+</script>`;
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
+fs.writeFileSync(path.join(__dirname, 'dist', 'artifact.html'), frag);
 fs.writeFileSync(path.join(__dirname, 'dist', 'index.html'), html);
 console.log('built dist/index.html', (html.length / 1024).toFixed(0) + ' KB', files.length + ' files');
