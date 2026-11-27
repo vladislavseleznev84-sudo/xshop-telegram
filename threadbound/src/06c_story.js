@@ -17,9 +17,13 @@ const STORY_DATA = {
         { id: 'intro', on: { type: 'begin' }, steps: [
           { a: 'wait', dur: 0.9 }, { a: 'card', title: 'ГЛАВА I', sub: 'Забытая шахта', dur: 3.6 }, { a: 'sub', text: 'Тишина.', dur: 2.4 },
           { a: 'wait', dur: 2.3 }, { a: 'sub', text: 'Что-то тёплое тянется между нами.', dur: 3 }, { a: 'wait', dur: 1.2 },
-          { a: 'bubble', who: 'sol', icon: '!', dur: 1.4 }, { a: 'wait', dur: 0.9 }, { a: 'bubble', who: 'umbra', icon: '?', dur: 1.4 }, { a: 'wait', dur: 1.6 },
+          { a: 'bubble', who: 'sol', icon: '!', dur: 1.4 }, { a: 'wait', dur: 0.9 }, { a: 'bubble', who: 'umbra', icon: '?', dur: 1.4 }, { a: 'emote', who: 'umbra', kind: 'worry', dur: 1.6 }, { a: 'wait', dur: 1.5 },
+          { a: 'hug', dur: 1.5 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.4 },
           { a: 'bubble', who: 'sol', icon: 'spark', dur: 1.4 }, { a: 'sub', text: 'Свет. Где-то наверху.', dur: 3 }, { a: 'zoom', z: 1 },
         ] },
+        { id: 'spikes', on: { zone: [17, 140, 22, 149] }, steps: [{ a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.6 }, { a: 'emote', who: 'umbra', kind: 'worry', dur: 1.2 }, { a: 'wait', dur: 0.8 }, { a: 'bubble', who: 'sol', icon: '!', dur: 1.2 }] },
+        { id: 'firstDeath', on: { type: 'respawn' }, steps: [{ a: 'wait', dur: 0.4 }, { a: 'emote', who: 'both', kind: 'worry', dur: 1 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.4 }, { a: 'sub', text: 'Ещё раз. Вместе.', dur: 2.6 }] },
+        { id: 'firstRescue', on: { type: 'rescue' }, steps: [{ a: 'wait', dur: 0.5 }, { a: 'sub', text: 'Я держу тебя.', dur: 2.6 }] },
         { id: 'cp1', on: { type: 'checkpoint', id: 1 }, steps: [{ a: 'emote', who: 'both', kind: 'joy', dur: 0.9 }, { a: 'sub', text: 'Огонь. Он помнит, что такое тепло.', dur: 3.2 }] },
         { id: 'haul', on: { cond: 'haulDone' }, steps: [
           { a: 'emote', who: 'umbra', kind: 'joy', dur: 0.8 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.6 }, { a: 'bubble', who: 'sol', icon: 'spark', dur: 1.6 }, { a: 'sub', text: 'Нить держит. Даже когда страшно.', dur: 3.4 } ] },
@@ -34,7 +38,7 @@ const STORY_DATA = {
           { a: 'lock', dur: 3.4 }, { a: 'zoom', z: 1.25 }, { a: 'boost', v: 1.4, dur: 4 }, { a: 'emote', who: 'both', kind: 'look', dur: 2 },
           { a: 'sub', text: 'Дверь света открылась.', dur: 3 }, { a: 'wait', dur: 2.6 }, { a: 'sub', text: 'Свет зовёт выше.', dur: 3 }, { a: 'zoom', z: 1 } ] },
         { id: 'win', on: { type: 'win' }, steps: [
-          { a: 'sub', text: 'Мы шли за светом — и нашли друг друга.', dur: 4 }, { a: 'hug', dur: 2.6 }, { a: 'card', title: 'ГЛАВА II', sub: 'Лес, который помнит', dur: 4, tail: 'скоро' } ] },
+          { a: 'sub', text: 'Мы шли за светом — и нашли друг друга.', dur: 4 }, { a: 'hug', dur: 2.6 }, { a: 'card', title: 'КОНЕЦ ГЛАВЫ I · ДАЛЕЕ', sub: 'Лес, который помнит', dur: 4.2, tail: 'Глава II — скоро' } ] },
       ],
     },
     { id: 2, name: 'Лес, который помнит', sub: 'Первые воспоминания', biome: 'forest', planned: true, mechanic: 'Живые платформы и грибы-трамплины; нить как мост между деревьями', climax: 'Дерево-архив', emotion: 'Первое объятие, которое они помнят', next: 3 },
@@ -71,11 +75,15 @@ class Story {
       this.start(b.id);
     }
     if (e.type === 'relic') this.collectMemory(e);
+    if (e.type === 'shard' && this.w && Math.random() < 0.6) { const o = this.w.p; o.emoteKind = 'joy'; o.emoteT = 0.6; }
   }
   collectMemory(e) {
     const ch = STORY_DATA.chapters[0]; const mid = ch.relics && ch.relics[e.id]; if (!mid) return;
     this.flags.mem = this.flags.mem || {}; if (this.flags.mem[mid]) return; this.flags.mem[mid] = 1;
-    this.pending.unshift({ steps: [{ a: 'wait', dur: 0.6 }, { a: 'memory', id: mid }], i: 0, wait: 0, id: 'mem_' + mid });
+    const after = { m1: [{ a: 'emote', who: 'both', kind: 'look', dur: 1.4 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }],
+      m2: [{ a: 'emote', who: 'umbra', kind: 'worry', dur: 1.4 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.4 }, { a: 'wait', dur: 0.6 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }],
+      m3: [{ a: 'hug', dur: 1.8 }, { a: 'sub', text: 'Может, это были мы?', dur: 3 }] }[mid] || [];
+    this.pending.unshift({ steps: [{ a: 'wait', dur: 0.6 }, { a: 'memory', id: mid }, { a: 'wait', dur: 0.4 }].concat(after), i: 0, wait: 0, id: 'mem_' + mid });
   }
   update(dt) {
     const w = this.w, g = this.g; if (!w) return;
@@ -83,6 +91,7 @@ class Story {
     for (const c of STORY_DATA.chapters) if (c.beats) for (const b of c.beats) {
       if (this.done.has(b.id) || !b.on) continue;
       if (b.on.cond && COND[b.on.cond] && COND[b.on.cond](this, w)) this.start(b.id);
+      if (b.on.zone) { const z = b.on.zone, tx = w.cx(w.a) / TS, ty = w.cy(w.a) / TS; if (tx >= z[0] && tx <= z[2] + 1 && ty >= z[1] && ty <= z[3] + 1) this.start(b.id); }
     }
     // sequence runner
     if (!this.seq && this.pending.length) this.seq = this.pending.shift();
@@ -99,6 +108,9 @@ class Story {
       }
     }
     if (this.hug) this.updateHug(dt);
+    // ambient reactions: the waiting partner gets lonely
+    this._lonely = (this._lonely || 0) + dt;
+    if (!w.follow && this._lonely > 9 && !this.hug) { const d = Math.abs(w.cx(w.a) - w.cx(w.p)) + Math.abs(w.cy(w.a) - w.cy(w.p)); if (d > 64) { g.bubbles.push({ who: w.p.id, icon: 'dots', t: 0, dur: 1.8 }); } this._lonely = 0; }
     // boost envelope
     if (this.boost.t > 0) this.boost.t -= dt;
     for (const c of this.cards) c.t += dt; this.cards = this.cards.filter((c) => c.t < c.dur);
@@ -116,7 +128,12 @@ class Story {
       case 'zoom': g.camZoomT = st.z; return 0;
       case 'boost': this.boost = { v: st.v, t: st.dur, d: st.dur }; return 0;
       case 'card': this.cards.push({ title: st.title, sub: st.sub, tail: st.tail, t: 0, dur: st.dur || 3.5 }); return 0;
-      case 'hug': this.hug = { t: 0, phase: 0, dur: st.dur || 2.4, heart: 0 }; g.lock = Math.max(g.lock, 8); return 0;
+      case 'hug': {
+        // only walk together when it is safe and close; otherwise just share a warm look
+        const near = Math.abs(w.cx(w.sol) - w.cx(w.umbra)) < 56 && Math.abs((w.sol.y + w.sol.h) - (w.umbra.y + w.umbra.h)) < 6 && w.sol.ground && w.umbra.ground;
+        if (!near) { g.bubbles.push({ who: 'sol', icon: 'heart', t: 0, dur: 1.6 }); g.bubbles.push({ who: 'umbra', icon: 'heart', t: 0, dur: 1.6 }); return 1.2; }
+        this.hug = { t: 0, phase: 0, dur: st.dur || 2.4, heart: 0, prevFollow: w.follow }; g.lock = Math.max(g.lock, 8); return 0;
+      }
       case 'memory': this.openMemory(st.id); return 0;
     }
     return 0;
@@ -133,7 +150,7 @@ class Story {
       w.script = { [a.id]: { mx: 0 }, [p.id]: { mx: 0 } };
       h.heart -= dt; if (h.heart <= 0) { h.heart = 0.35; const hx = (w.cx(a) + w.cx(p)) / 2, hy = Math.min(a.y, p.y) - 6; this.g.parts.add({ x: hx + (Math.random() - 0.5) * 8, y: hy, vx: (Math.random() - 0.5) * 8, vy: -16, life: 1.4, col: '#ff6a8a', size: 2, add: true }); this.g.parts.add({ x: hx, y: hy + 2, vx: (Math.random() - 0.5) * 10, vy: -22, life: 1.2, col: '#ffe9a0', size: 1, add: true }); }
       if (h.t === dt || h.t < dt * 1.5) { try { TBAudio.play('checkpoint', { vol: 0.8 }); } catch (e) {} }
-      if (h.t >= h.dur) { this.hug = null; w.script = null; w.follow = true; }
+      if (h.t >= h.dur) { w.follow = h.prevFollow !== false; this.hug = null; w.script = null; this.g.lock = Math.min(this.g.lock, 0.2); }
     }
   }
   // ───────── memory vignettes ─────────
@@ -145,11 +162,16 @@ class Story {
   updateOverlay(dt, first) {
     const o = this.ov; if (!o) { this.g.setState('play'); return; }
     o.t += dt;
-    if (o.kind === 'memory') { if ((first && TBInput.anyTapPressed && o.t > 2.4) || o.t > 16) this.closeOverlay(); }
-    else if (o.kind === 'epilogue') { if (first && TBInput.anyTapPressed && o.t > 1.2) { o.page++; o.t = 0; if (o.page >= o.pages.length) { this.ov = null; this.g.toMenu(); } } }
+    if (o.kind === 'memory') { if ((first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 2.4) || o.t > 16) this.closeOverlay(); }
+    else if (o.kind === 'epilogue') { if (first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 1.2) { o.page++; o.t = 0; if (o.page >= o.pages.length) { this.ov = null; this.g.toMenu(); } } }
   }
   closeOverlay() { this.ov = null; this.g.setState('play'); this.g.fadeIn(2); try { TBAudio.setIntensity(0.3); } catch (e) {} }
   onWin() { this.start('win'); }
+  skipIntro() {
+    const w = this.w, g = this.g; if (!this.seq || this.seq.id !== 'intro') return false;
+    this.seq = null; this.hug = null; w.script = null; w.follow = true; w.sol.asleep = w.umbra.asleep = 0; w.chars.forEach((c) => { c.emoteKind = null; c.emoteT = 0; });
+    g.lock = 0; g.camZoomT = 1; g.subs = [{ text: 'Свет. Где-то наверху.', t: 0, dur: 2.5 }]; this.cards = []; return true;
+  }
   // ───────── endings (final chapter; also previewable from the Achievements screen) ─────────
   memoriesFound() { return Object.keys(this.flags.mem || {}).length; }
   allMemories() { return this.memoriesFound() >= Object.keys(STORY_DATA.memories).length; }

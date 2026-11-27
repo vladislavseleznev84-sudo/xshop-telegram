@@ -229,7 +229,7 @@ class World {
       return;
     }
     this._updateDyn(dt);
-    const rectsSol = this.solidRects(this.sol), rectsUm = this.solidRects(this.umbra);
+    const rectsSol = this.solidRects(this.sol), rectsUm = this.solidRects(this.umbra); this._rcs = { sol: rectsSol, umbra: rectsUm };
     // controls
     const a = this.a, p = this.p;
     if (inp.swapPressed && !this.won) { this.active = 1 - this.active; this.emit('swap', { to: this.chars[this.active].id }); }
@@ -296,7 +296,8 @@ class World {
     if (this.illuPulse) { this.illuPulse.t -= dt; if (this.illuPulse.t <= 0) this.illuPulse = null; }
     for (const p of this.pulses) { p.t += dt; p.r = p.max * Math.min(1, p.t / 0.45); }
     this.pulses = this.pulses.filter((p) => p.t < 0.9);
-    for (const c of this.chars) { c.abilCD = Math.max(0, c.abilCD - dt); c.interT = Math.max(0, c.interT - dt); c.dmgT = Math.max(0, c.dmgT - dt); }
+    for (const c of this.chars) { c.abilCD = Math.max(0, c.abilCD - dt); c.interT = Math.max(0, c.interT - dt); c.dmgT = Math.max(0, c.dmgT - dt); c.saveCD = Math.max(0, (c.saveCD || 0) - dt); }
+    this.rescueT = Math.max(0, (this.rescueT || 0) - dt);
     this.umbra.shade = Math.max(0, this.umbra.shade - dt);
     // doors
     for (const d of this.doors) {
@@ -309,17 +310,25 @@ class World {
       if (prev === 0 && d.open > 0) this.emit('door', { x: d.rx, y: d.ry });
       if (prev === 1 && d.open < 1) this.emit('door', { x: d.rx, y: d.ry });
     }
-    // lifts
+    // lifts: once powered they shuttle between both ends (wait at each), so nobody gets stranded
     for (const l of this.lifts) {
       const on = this.ch[l.ch];
-      const tx = on ? l.x2 * TS : l.ox, ty = on ? l.y2 * TS : l.oy;
+      if (l.goUp === undefined) { l.goUp = true; l.wait = 0; }
+      if (!on) l.goUp = false;
+      if (on && !l._wasOn) { l.goUp = true; l.wait = 0; l._arr = 0; }
+      l._wasOn = !!on;
+      const atTop = Math.abs(l.py - l.y2 * TS) < 0.5, atBot = Math.abs(l.py - l.oy) < 0.5;
+      if (on) {
+        if ((l.goUp && atTop) || (!l.goUp && atBot)) { if (l.wait <= 0 && !l._arr) { l.wait = 2.6; l._arr = 1; } l.wait -= dt; if (l.wait <= 0) { l.goUp = !l.goUp; l._arr = 0; } }
+      }
+      const tx = l.goUp ? l.x2 * TS : l.ox, ty = l.goUp ? l.y2 * TS : l.oy;
       const dx = tx - l.px, dy = ty - l.py, d = Math.hypot(dx, dy);
       const sp = 46 * dt;
       let mx = 0, my = 0;
       if (d > 0.01) { const k = Math.min(1, sp / d); mx = dx * k; my = dy * k; }
+      if (my > 0) for (const c of this.chars) if (c.gref !== l && this.overlapsRect(c, l.px, l.py + my, l.rw, l.rh + 2)) { mx = 0; my = 0; }
       if (Math.abs(mx) + Math.abs(my) > 0.001 && !l._mv) { l._mv = 1; this.emit('lift', {}); }
       if (Math.abs(mx) + Math.abs(my) < 0.001) l._mv = 0;
-      // carry riders first
       const riders = this.chars.filter((c) => c.gref === l && c.ground);
       l.px += mx; l.py += my; l.dx = mx; l.dy = my;
       for (const c of riders) { c.y = l.py - c.h; c.x += mx; }
@@ -328,8 +337,8 @@ class World {
     for (const k of this.crumbles) {
       if (k.st === 0) {
         const onIt = this.chars.some((c) => !c.dead && c.ground && c.gref === k);
-        if (onIt) { k.st = 1; k.tm = 0.5; this.emit('crumble', { x: k.rx, y: k.ry }); }
-      } else if (k.st === 1) { k.tm -= dt; if (k.tm <= 0) { k.st = 2; k.tm = 3; } }
+        if (onIt) { k.st = 1; k.tm = 0.62; this.emit('crumble', { x: k.rx, y: k.ry }); }
+      } else if (k.st === 1) { k.tm -= dt; if (k.tm <= 0) { k.st = 2; k.tm = 2.4; } }
       else if (k.st === 2) { k.tm -= dt; if (k.tm <= 0 && !this.chars.some((c) => this.overlapsRect(c, k.rx, k.ry - 14, k.rw, 20))) { k.st = 0; } }
     }
   }
@@ -375,9 +384,10 @@ class World {
   // ───────── the thread ─────────
   _thread(dt) {
     const a = this.a, p = this.p;
-    if (this.reeling) {
+    const anchor = this.reeling ? a : (this.rescueT > 0 ? this.rescuer : null);
+    if (anchor) {
       const d = Math.hypot(this.cx(a) - this.cx(p), this.cy(a) - this.cy(p));
-      this.L = Math.max(PH.L_MIN, Math.min(this.L, d + 2) - PH.REEL * dt);
+      this.L = Math.max(PH.L_MIN, Math.min(this.L, d + 2) - PH.REEL * (this.reeling ? 1 : 1.8) * dt);
     } else this.L = Math.min(PH.L_DEF, this.L + PH.L_REGROW * dt);
     for (let it = 0; it < 3; it++) {
       const A = this.sol, B = this.umbra;
@@ -388,8 +398,7 @@ class World {
       // inverse mass: grounded characters resist; the one reeling is the anchor
       const iw = (c) => {
         let w = c.ground ? 0.55 : 1;
-        if (this.reeling && c === this.a) w = c.ground ? 0.12 : 0.45;
-        else if (this.reeling && c !== this.a) w = 1.2;
+        if (anchor) w = c === anchor ? (c.ground ? 0.12 : 0.45) : 1.2;
         return w;
       };
       const wA = iw(A), wB = iw(B), ws = wA + wB;
@@ -406,7 +415,7 @@ class World {
   }
   _pull(c, dx, dy) {
     if (c.dead) return;
-    const rects = this.solidRects(c);
+    const rects = (this._rcs && this._rcs[c.id]) || this.solidRects(c);
     const wasG = c.ground;
     const ox = c.x, oy = c.y;
     c.ground = c.ground; // preserve
@@ -440,7 +449,7 @@ class World {
       // hazards: spikes
       const x1 = Math.floor((c.x + 1) / TS), x2 = Math.floor((c.x + c.w - 1) / TS), y1 = Math.floor(c.y / TS), y2 = Math.floor((c.y + c.h - 1) / TS);
       for (let ty = y1; ty <= y2; ty++) for (let tx = x1; tx <= x2; tx++) {
-        if (this.tileAt(tx, ty) === T_SPIKE && c.x + c.w - 1 > tx * TS + 2 && c.x + 1 < tx * TS + 14 && c.y + c.h > ty * TS + 8) { this.kill(c); return; }
+        if (this.tileAt(tx, ty) === T_SPIKE && c.x + c.w - 1 > tx * TS + 2 && c.x + 1 < tx * TS + 14 && c.y + c.h > ty * TS + 8) { if (this._rescue(c)) { ty = y2 + 1; break; } this.kill(c); return; }
       }
       if (c.y > this.H * TS + 40) { this.kill(c); return; }
       for (const s of this.shards) if (!s.got && Math.hypot(s.x * TS + 8 - px, s.y * TS + 8 - py) < 12) { s.got = true; this.shardsGot.add(s.id); this.save.shards = [...this.shardsGot]; this.emit('shard', { x: s.x * TS + 8, y: s.y * TS + 8 }); }
@@ -476,6 +485,22 @@ class World {
     for (const l of this.lanterns) { (groups[l.ch] = groups[l.ch] || []).push(l); }
     for (const k in groups) if (groups[k].every((l) => l.lit)) ch[k] = true;
     this.ch = ch;
+  }
+  _onSpikes(c) {
+    const x1 = Math.floor((c.x + 1) / TS), x2 = Math.floor((c.x + c.w - 1) / TS), y1 = Math.floor(c.y / TS), y2 = Math.floor((c.y + c.h + 2) / TS);
+    for (let ty = y1; ty <= y2; ty++) for (let tx = x1; tx <= x2; tx++) if (this.tileAt(tx, ty) === T_SPIKE) return true;
+    return false;
+  }
+  // the partner standing on safe ground yanks the other out of the thorns once (then a short cooldown)
+  _rescue(c) {
+    const o = this.chars[this.chars.indexOf(c) ^ 1];
+    if (o.dead || !o.ground || (c.saveCD || 0) > 0 || this._onSpikes(o) || this.respawnT > 0) return false;
+    c.saveCD = 1.6; c.vy = -300; c.vx *= 0.3; c.dmgT = 0.5; c.ground = false; c.gref = null;
+    const d = Math.hypot(this.cx(c) - this.cx(o), this.cy(c) - this.cy(o));
+    this.L = Math.max(PH.L_MIN, Math.min(this.L, d - 10)); this.rescueT = 0.55; this.rescuer = o;
+    this.shake = Math.max(this.shake, 0.35);
+    this.emit('rescue', { c: c.id, by: o.id, x: this.cx(c), y: this.cy(c) });
+    return true;
   }
   kill(c) {
     if (this.respawnT > 0 || this.won) return;

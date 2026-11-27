@@ -112,6 +112,20 @@ function buildTileLayer(lv) {
       }
     }
   }
+  // glowing crystal clusters on ceilings / floors (also used as soft light sources)
+  lv.decor = [];
+  for (let ty = 2; ty < H - 1; ty++) for (let tx = 1; tx < W - 1; tx++) {
+    const t = T(tx, ty); if (t !== T_ROCK) continue;
+    const r = hash2(tx, ty, 41); const down = open(tx, ty + 1), up = open(tx, ty - 1);
+    if (!(down || up) || r > 0.05) continue;
+    const zc = zoneAt(ty); const dir = down ? 1 : -1; const bx = tx * TS + 3 + Math.floor(hash2(tx, ty, 42) * 9); const by = down ? (ty + 1) * TS : ty * TS - 1;
+    const n = 2 + Math.floor(hash2(tx, ty, 43) * 3);
+    for (let k = 0; k < n; k++) {
+      const len = 3 + Math.floor(hash2(tx + k, ty, 44) * 6), ox = bx + k * 2 - n, lean = (k - n / 2) * 0.35;
+      for (let i = 0; i < len; i++) { const x = Math.round(ox + lean * i), y = by + dir * i; R(ctx, x, y, i < len - 1 ? 2 : 1, 1, i === len - 1 ? '#ffffff' : mix(zc.accent, '#ffffff', i / len * 0.6)); R(ctx, x, y, 1, 1, mix(zc.accent, '#000000', 0.35)); }
+    }
+    lv.decor.push({ x: bx, y: by + dir * 3, col: zc.accent });
+  }
   return cv;
 }
 function mix2(a, b, t) { t = clamp(t, 0, 1); return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; }
@@ -176,7 +190,10 @@ function buildBgLayers(key) {
     for (let k = 0; k < len; k++) { const ww = Math.max(1, Math.round(w * (1 - k / len))); for (const dx of [-S, 0, S]) R(c, x + dx - ww / 2, k, ww, 1, '#05010a'); }
   }
   for (let x = 0; x < S; x += 4) { const h = 3 + Math.round(hash2(x, 1, 9) * 6); R(c, x, 0, 4, h, '#05010a'); }
-  return { far, mid, fg };
+  const fgb = mkCanvas(S, 80); c = fgb.getContext('2d');
+  for (let i = 0; i < 7; i++) { const x = rnd() * S, h = 14 + rnd() * 26, w = 60 + rnd() * 90; for (let k = 0; k < h; k++) { const ww = Math.round(w * Math.sqrt(1 - ((h - k) / h) ** 2)); for (const dx of [-S, 0, S]) R(c, x + dx - ww / 2, 80 - h + k, ww, 1, '#05010a'); } }
+  for (let x = 0; x < S; x += 3) { const h = 4 + Math.round(hash2(x, 7, 9) * 8); R(c, x, 80 - h, 3, h, '#05010a'); }
+  return { far, mid, fg, fgb };
 }
 
 // ───────── lights ─────────

@@ -1,5 +1,5 @@
 // THREADBOUND — game: rendering, camera, HUD, menus, saves, main loop
-const SAVE_KEY = 'threadbound_save_v1', SET_KEY = 'threadbound_settings_v1';
+const SAVE_KEY = 'threadbound_save_v1', SET_KEY = 'threadbound_settings_v1', ACH_KEY = 'threadbound_ach_v1';
 const ACH = [
   { id: 'first', name: 'Первый шаг', desc: 'Проснуться в Забытой шахте' },
   { id: 'haul', name: 'Нить держит', desc: 'Подтянуть напарника нитью' },
@@ -13,6 +13,19 @@ const ACH = [
   { id: 'swift', name: 'Лёгкие шаги', desc: 'Пройти шахту быстрее 10 минут' },
 ];
 const START_ROW = 150, M_PER_TILE = 0.9;
+// shown in the hint panel when the player makes no progress for a while (by last checkpoint)
+const CP_HELP = {
+  0: 'Иди вправо. Камень и яму перепрыгни (кнопка ↑).',
+  1: 'Запрыгни Солью на высокий уступ, затем удерживай кнопку нити — Умбра поднимется.',
+  2: 'Поднимайся по доскам в шахте вверх. Снизу сквозь доски можно прыгать.',
+  3: 'Плита держит дверь. Умброй встань на плиту, нажми ⚓ «ждать», смени героя ⇄ и Солью пройди к рычагу.',
+  4: 'Зажги три фонаря импульсом Соль ✦. Импульс проявляет призрачные ступени слева — по ним к верхнему фонарю.',
+  5: 'Смени героя на Умбру. Её ✦ — тень: пройди сквозь фиолетовые врата справа и потяни рычаг.',
+  6: 'Беги по доскам над шипами не останавливаясь, потом поднимайся по доскам слева.',
+  7: 'Три фонаря: на полу, на уступе слева, и за вратами справа. Умбра откроет врата рычагом изнутри.',
+  8: 'Дверь света открыта — дальше вверх по доскам. Выход наверху.',
+  9: 'Почти у цели. В стене шахты справа есть тёмные врата — тайник для Умбры.',
+};
 
 class Game {
   constructor() {
@@ -39,10 +52,12 @@ class Game {
   loadSaveData() {
     try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.save) { this.saved = s; this.hasSave = !!(s.save.cp || s.save.time > 5); (s.ach || []).forEach((a) => this.ach.add(a)); this.storyFlags = s.flags || {}; } } catch (e) {}
     if (!this.storyFlags) this.storyFlags = {};
+    try { (JSON.parse(localStorage.getItem(ACH_KEY)) || []).forEach((a) => this.ach.add(a)); } catch (e) {}
   }
   persist() {
     if (!this.world) return;
     try { localStorage.setItem(SAVE_KEY, JSON.stringify({ save: this.world.save, ach: [...this.ach], flags: this.storyFlags, v: 1 })); this.hasSave = true; } catch (e) {}
+    try { localStorage.setItem(ACH_KEY, JSON.stringify([...this.ach])); } catch (e) {}
   }
   applyVolumes() { if (typeof TBAudio !== 'undefined') TBAudio.setVolumes({ master: this.settings.master, music: this.settings.music, sfx: this.settings.sfx }); }
   unlock(id) {
@@ -82,11 +97,16 @@ class Game {
     this.view.style.left = ((iw - cssW) / 2) + 'px'; this.view.style.top = ((ih - cssH) / 2) + 'px';
     this.cssScale = S / dpr; this.offX = (iw - cssW) / 2; this.offY = (ih - cssH) / 2;
     this.scene.width = VW; this.scene.height = VH; this.light.width = VW; this.light.height = VH;
-    this.hud.width = Math.floor(iw * dpr); this.hud.height = Math.floor(ih * dpr); this.hud.style.width = iw + 'px'; this.hud.style.height = ih + 'px';
+    this.hdpr = Math.min(dpr, 2); this.hud.width = Math.floor(iw * this.hdpr); this.hud.height = Math.floor(ih * this.hdpr); this.hud.style.width = iw + 'px'; this.hud.style.height = ih + 'px';
     // vignette
     this.vig.width = VW; this.vig.height = VH; const vc = this.vig.getContext('2d');
     const g = vc.createRadialGradient(VW / 2, VH / 2, VH * 0.35, VW / 2, VH / 2, Math.hypot(VW, VH) * 0.56);
     g.addColorStop(0, 'rgba(8,2,14,0)'); g.addColorStop(1, 'rgba(8,2,14,0.62)'); vc.fillStyle = g; vc.fillRect(0, 0, VW, VH);
+    try {
+      if (!this._probe) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; document.body.appendChild(d); this._probe = d; }
+      const cs = getComputedStyle(this._probe); this.safe = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+    } catch (e) { this.safe = { t: 0, r: 0, b: 0, l: 0 }; }
+    TBInput.safe = this.safe;
     TBInput.resize(iw, ih, dpr);
     if (this.world) this.snapCam();
   }
@@ -118,9 +138,9 @@ class Game {
     let last = performance.now(), acc = 0;
     const loop = (ts) => {
       let dt = Math.min(0.1, (ts - last) / 1000); last = ts; acc += dt;
-      this.fpsAcc += dt; this.fpsN++; if (this.fpsAcc > 0.5) { this.fps = Math.round(this.fpsN / this.fpsAcc); this.fpsAcc = 0; this.fpsN = 0; }
+      this.fpsAcc += dt; this.fpsN++; if (this.fpsAcc > 0.5) { this.fps = Math.round(this.fpsN / this.fpsAcc); this.fpsAcc = 0; this.fpsN = 0; if (this.state === 'play') { this._slow = this.fps < 48 ? (this._slow || 0) + 1 : 0; if (this._slow >= 8 && !this.lowFx) { this.lowFx = true; } } }
       if (this.state !== 'loading') {
-        let n = 0; const first = { ...this.snapInput() };
+        let n = 0; this.snapInput();
         while (acc >= 1 / 60 && n < 4) { this.update(1 / 60, n === 0); acc -= 1 / 60; n++; }
         if (n === 4) acc = 0;
         this.render(dt);
@@ -130,7 +150,13 @@ class Game {
     };
     requestAnimationFrame(loop);
   }
-  snapInput() { return {}; }
+  // read every edge-triggered flag exactly once per frame (TBInput clears a flag when it is read)
+  snapInput() {
+    const I = TBInput, F = this.inpF || (this.inpF = {});
+    F.jumpPressed = I.jumpPressed; F.interactPressed = I.interactPressed; F.abilityPressed = I.abilityPressed; F.swapPressed = I.swapPressed;
+    F.followPressed = I.followPressed; F.pausePressed = I.pausePressed; F.anyTapPressed = I.anyTapPressed;
+    return F;
+  }
   setState(s) { this.state = s; TBInput.uiMode = (s !== 'play'); TBInput.hitUI = []; TBInput.editMode = false; }
   fadeIn(speed) { this.fade = 1; this.fadeTo = 0; this.fadeSpeed = speed || 1.2; }
 
@@ -138,16 +164,18 @@ class Game {
     this.t += dt;
     this.fade += clamp(this.fadeTo - this.fade, -dt * this.fadeSpeed, dt * this.fadeSpeed);
     if (this.state === 'menu') { this.world.t += dt; this.world.chars.forEach((c) => { c.asleep = 0; this._idleAnim(c, dt); }); this.menuCam(dt); this.ambientFx(dt); this.parts.update(dt, this.world); return; }
-    if (this.state === 'pause' || this.state === 'settings' || this.state === 'ach' || this.state === 'win2') { return; }
+    if (this.state === 'pause' || this.state === 'settings' || this.state === 'ach' || this.state === 'win2' || this.state === 'help') { return; }
     if (this.state === 'story') { if (this.story) this.story.updateOverlay(dt, first); this.parts.update(dt, this.world); return; }
     if (this.state === 'win') { this.updateWin(dt, first); return; }
     if (this.state !== 'play') return;
     const w = this.world, I = TBInput;
-    if (first && I.pausePressed) { this.openPause(); return; }
+    const F = this.inpF || {};
+    if (first && F.pausePressed) { this.openPause(); return; }
     let inp;
-    if (first) inp = { moveX: I.moveX, moveY: I.moveY, jumpPressed: I.jumpPressed, jumpHeld: I.jumpHeld, interactPressed: I.interactPressed, interactHeld: I.interactHeld, abilityPressed: I.abilityPressed, swapPressed: I.swapPressed, followPressed: I.followPressed };
+    if (first) inp = { moveX: I.moveX, moveY: I.moveY, jumpPressed: F.jumpPressed, jumpHeld: I.jumpHeld, interactPressed: F.interactPressed, interactHeld: I.interactHeld, abilityPressed: F.abilityPressed, swapPressed: F.swapPressed, followPressed: F.followPressed };
     else inp = { moveX: I.moveX, moveY: I.moveY, jumpPressed: false, jumpHeld: I.jumpHeld, interactPressed: false, interactHeld: I.interactHeld, abilityPressed: false, swapPressed: false, followPressed: false };
     // locks: cinematics / story
+    if (first && this.story && this.t - (this._playStart || 0) > 1.2 && (F.jumpPressed || F.anyTapPressed) && this.story.skipIntro()) { /* intro skipped */ }
     const locked = (this.lock > 0) || w.sol.asleep > 0 || w.umbra.asleep > 0;
     if (this.lock > 0) this.lock -= dt;
     if (locked) { inp = { moveX: 0, moveY: 0, jumpPressed: false, jumpHeld: false, interactPressed: false, interactHeld: false, abilityPressed: false, swapPressed: false, followPressed: false }; }
@@ -160,10 +188,15 @@ class Game {
     const A = w.sol, B = w.umbra;
     this.rope.update(dt, w.cx(A), A.y + 4, w.cx(B), B.y + 4, w.L, w);
     this.ambientFx(dt); this.parts.update(dt, w);
+    if (w.umbra.shade > 0 && Math.random() < dt * 40) this.parts.add({ x: w.cx(w.umbra) + (Math.random() - 0.5) * 10, y: w.umbra.y + Math.random() * 11, vx: (Math.random() - 0.5) * 10, vy: -12 - Math.random() * 10, life: 0.6, col: Math.random() < 0.5 ? '#2a1458' : '#9a63ff', size: Math.random() < 0.3 ? 2 : 1, add: Math.random() < 0.5 });
+    if (w.reeling && w.tension > 0.6 && Math.random() < dt * 25) { const pts = this.rope.pts; const q = pts[(Math.random() * pts.length) | 0]; if (q) this.parts.add({ x: q.x, y: q.y, vx: (Math.random() - 0.5) * 14, vy: -6, life: 0.5, col: '#ffe9a0', size: 1, add: true }); }
     if (typeof TBAudio !== 'undefined') { TBAudio.setTension(w.tension); const row = w.cy(w.a) / TS; TBAudio.setWind(clamp(1 - row / 160, 0, 1) * 0.8); TBAudio.setBiome(row < 34 ? 'forest' : 'cave'); }
     // progress / achievements
     const row = w.cy(w.a) / TS; w.maxAlt = Math.max(w.maxAlt || 0, (START_ROW - row) * M_PER_TILE);
     if (w.maxAlt >= 100) this.unlock('hundred');
+    const prog = Math.round(w.maxAlt) + w.cpPos.id * 1000 + w.shardsGot.size;
+    if (prog !== this._prog) { this._prog = prog; this._idle = 0; } else this._idle = (this._idle || 0) + dt;
+    this.helpHint = this._idle > 25 ? (CP_HELP[w.cpPos.id] || null) : null;
     this._autoT = (this._autoT || 0) + dt; if (this._autoT > 12) { this._autoT = 0; this.persist(); }
     for (const t of this.toasts) t.t += dt; this.toasts = this.toasts.filter((t) => t.t < t.dur);
     for (const s of this.subs) s.t += dt; this.subs = this.subs.filter((s) => s.t < s.dur);
@@ -178,7 +211,7 @@ class Game {
   }
   ambientFx(dt) {
     const c = this.cam, P = this.parts, w = this.world; const row = (c.y + this.VH / 2) / TS; const z = zoneAt(row);
-    if (P.p.length < 120 && Math.random() < dt * 14) P.add({ x: c.x + Math.random() * this.VW, y: c.y + Math.random() * this.VH, vx: (Math.random() - 0.3) * 6, vy: -2 - Math.random() * 5, life: 4 + Math.random() * 4, col: z.accent, size: 1, add: true, flick: 3, drag: 0 });
+    if (P.p.length < (this.lowFx ? 50 : 120) && Math.random() < dt * (this.lowFx ? 6 : 14)) P.add({ x: c.x + Math.random() * this.VW, y: c.y + Math.random() * this.VH, vx: (Math.random() - 0.3) * 6, vy: -2 - Math.random() * 5, life: 4 + Math.random() * 4, col: z.accent, size: 1, add: true, flick: 3, drag: 0 });
     if (row < 40 && Math.random() < dt * 22) P.add({ x: c.x + Math.random() * (this.VW + 40), y: c.y - 4, vx: -8 - Math.random() * 10, vy: 14 + Math.random() * 16, life: 8, col: '#f4eaff', size: 1, add: false, fade: false });
     // drips
     if (Math.random() < dt * 1.2 && this.state !== 'menu' || (this.state === 'menu' && Math.random() < dt)) {
@@ -216,6 +249,7 @@ class Game {
         case 'crumble': A.play('crumble', { pan: pan(e.x) }); break;
         case 'lift': A.play('lift'); break;
         case 'win': A.play('win'); break;
+        case 'rescue': A.play('rope_snap_soft', { vol: 1, pitch: 0.8 }); A.play('land', { vol: 0.6 }); P.burst(e.x, e.y, 16, '#ffe9a0', 70, 0.7, 0, true); this.bubbles.push({ who: e.c, icon: 'sweat', t: 0, dur: 1.4 }); this.bubbles.push({ who: e.by, icon: '!', t: 0, dur: 1.2 }); break;
       }
       if (this.story) this.story.onEvent(e);
     }
@@ -239,7 +273,7 @@ class Game {
   }
   beginPlay(intro) {
     TBAudio.init(); this.applyVolumes();
-    this.setState('play'); this.world.follow = true; this.camZoomT = 1; this.lock = 0;
+    this.setState('play'); this.world.follow = true; this.camZoomT = 1; this.lock = 0; this._playStart = this.t;
     this.fadeIn(intro ? 0.45 : 1.6);
     if (intro) { this.world.sol.asleep = 3.4; this.world.umbra.asleep = 4.1; this.cam.zoom = 1.5; this.camZoomT = 1; this.unlock('first'); TBAudio.play('wake'); }
     else { this.world.sol.asleep = 0; this.world.umbra.asleep = 0; }
@@ -261,18 +295,19 @@ class Game {
     const A = w.sol, B = w.umbra; this.rope.update(dt, w.cx(A), A.y + 4, w.cx(B), B.y + 4, w.L, w);
     if (Math.random() < dt * 30) this.parts.burst(w.cx(A) + (Math.random() - 0.5) * 30, w.cy(A) - 10, 1, Math.random() < 0.5 ? '#ffe9a0' : '#c8b0ff', 40, 1.5, -30, true);
     for (const b of this.subs) b.t += dt; this.subs = this.subs.filter((s) => s.t < s.dur);
-    if (this.winT > 6.2 && this.winStage === 0) { this.winStage = 1; this.fadeTo = 0.0; this.finishLevel(); }
+    for (const b of this.bubbles) b.t += dt; this.bubbles = this.bubbles.filter((b) => b.t < b.dur);
+    if (this.winT > 11 && this.winStage === 0) { this.winStage = 1; this.fadeTo = 0.0; this.finishLevel(); }
   }
   finishLevel() {
     const w = this.world; const total = w.save.time;
     this.unlock('clear'); if (w.deaths === 0) this.unlock('nodeath'); if (total < 600) this.unlock('swift');
     this.stats = { shards: w.shardsGot.size, shardsMax: w.shards.length, relics: w.relicsGot.size, relicsMax: w.relics.length, deaths: w.deaths, time: total };
-    this.persist(); this.setState('win2'); TBAudio.stopMusic();
+    this.persist(); this.setState('win2'); TBAudio.stopMusic(); if (this.story) this.story.cards = []; this.subs = []; this.bubbles = [];
   }
 
   // ───────── rendering: scene ─────────
   render(dt) {
-    const sc = this.sctx, VW = this.VW, VH = this.VH, c = this.cam;
+    const c = this.cam, direct = Math.abs(c.zoom - 1) < 0.002; const sc = direct ? this.vctx : this.sctx, VW = this.VW, VH = this.VH; sc.imageSmoothingEnabled = false;
     const camX = Math.round(c.x) + c.shx, camY = Math.round(c.y) + c.shy; const w = this.world; const t = this.t;
     const row = (camY + VH / 2) / TS; const z = zoneAt(row);
     // 1 background
@@ -289,22 +324,28 @@ class Game {
     // 4 emissive & characters
     this.drawEntitiesFront(sc, camX, camY, t);
     this.rope.draw(sc, camX, camY, t, w.tension);
+    for (const p of w.pulses) { // expanding pixel ring
+      const a = clamp(1 - p.t / 0.9, 0, 1); if (a <= 0) continue; sc.globalAlpha = a * (p.kind === 'sol' ? 0.9 : 0.6); sc.fillStyle = p.kind === 'sol' ? '#fff2c0' : '#9a63ff';
+      const n = Math.max(12, Math.round(p.r * 0.9)); for (let i = 0; i < n; i++) { const ang = i / n * 6.283 + t * 0.4; sc.fillRect(Math.round(p.x - camX + Math.cos(ang) * p.r), Math.round(p.y - camY + Math.sin(ang) * p.r), 1, 1); }
+      sc.globalAlpha = 1;
+    }
     this.drawChars(sc, camX, camY, t);
     this.parts.draw(sc, camX, camY, true);
     // 5 foreground silhouettes
     const fgs = this.bgs[row < 40 ? 'D' : row < 84 ? 'C' : row < 118 ? 'B' : 'A'].fg; const fo = Math.round(camX * 1.35) % 512;
-    sc.globalAlpha = row < 40 ? 0.35 : 0.8; for (let x = -fo; x < VW; x += 512) sc.drawImage(fgs, x, 0); sc.globalAlpha = 1;
-    // fog
-    this.drawFog(sc, camX, camY, z, t);
+    sc.globalAlpha = row < 40 ? 0.35 : 0.8; for (let x = -fo; x < VW; x += 512) sc.drawImage(fgs, x, 0);
+    const fgb = this.bgs[row < 40 ? 'D' : row < 84 ? 'C' : row < 118 ? 'B' : 'A'].fgb; const fo2 = (Math.round(camX * 1.6) % 512 + 512) % 512;
+    sc.globalAlpha = row < 40 ? 0.25 : 0.55; for (let x = -fo2; x < VW; x += 512) sc.drawImage(fgb, x, VH - 80 + Math.round(Math.sin(t * 0.3) * 0)); sc.globalAlpha = 1;
+    // fog (skipped on slow devices)
+    if (!this.lowFx) this.drawFog(sc, camX, camY, z, t);
     // vignette
     sc.drawImage(this.vig, 0, 0);
     // fades & flash
     if (w.flash > 0) { sc.fillStyle = `rgba(255,240,220,${w.flash * 0.5})`; sc.fillRect(0, 0, VW, VH); }
     if (w.respawnT > 0) { const a = clamp(1 - w.respawnT / 1.15, 0, 1); sc.fillStyle = `rgba(6,2,12,${a * 0.9})`; sc.fillRect(0, 0, VW, VH); }
     // blit with zoom
-    const vc = this.vctx; vc.imageSmoothingEnabled = false; vc.fillStyle = '#000'; vc.fillRect(0, 0, VW, VH);
-    const zm = c.zoom; if (Math.abs(zm - 1) < 0.002) vc.drawImage(this.scene, 0, 0);
-    else { const fw = VW / zm, fh = VH / zm; const f = this.zoomFocus(); const fx = clamp(f.x - fw / 2, 0, VW - fw), fy = clamp(f.y - fh / 2, 0, VH - fh); vc.drawImage(this.scene, fx, fy, fw, fh, 0, 0, VW, VH); }
+    const vc = this.vctx; vc.imageSmoothingEnabled = false;
+    const zm = c.zoom; if (!direct) { vc.fillStyle = '#000'; vc.fillRect(0, 0, VW, VH); const fw = VW / zm, fh = VH / zm; const f = this.zoomFocus(); const fx = clamp(f.x - fw / 2, 0, VW - fw), fy = clamp(f.y - fh / 2, 0, VH - fh); vc.drawImage(this.scene, fx, fy, fw, fh, 0, 0, VW, VH); }
     if (this.fade > 0.001) { vc.fillStyle = `rgba(4,1,8,${this.fade})`; vc.fillRect(0, 0, VW, VH); }
     this.drawHUD();
   }
@@ -325,6 +366,9 @@ class Game {
   }
   drawFog(sc, camX, camY, z, t) {
     sc.globalCompositeOperation = 'lighter';
+    const row = (camY + this.VH / 2) / TS;
+    const rays = row < 90 ? clamp((90 - row) / 40, 0, 1) : 0.25;
+    if (rays > 0) { const col = row < 70 ? '255,220,240' : '255,170,110'; for (let i = 0; i < 4; i++) { const x0 = ((i * 151 - camX * 0.5) % (this.VW + 200) + this.VW + 200) % (this.VW + 200) - 100; const a = (0.035 + 0.02 * Math.sin(t * 0.5 + i * 2)) * rays; const g = sc.createLinearGradient(0, 0, 0, this.VH); g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`); sc.fillStyle = g; sc.beginPath(); sc.moveTo(x0, 0); sc.lineTo(x0 + 26, 0); sc.lineTo(x0 + 90, this.VH); sc.lineTo(x0 + 40, this.VH); sc.closePath(); sc.fill(); } }
     const spr = lightSprite(z.haze, true);
     for (let i = 0; i < 5; i++) { const x = ((i * 137 + t * (4 + i)) % (this.VW + 160)) - 80, y = (i * 61 + Math.sin(t * 0.2 + i) * 10 + camY * 0.2) % this.VH; sc.globalAlpha = 0.09; sc.drawImage(spr, x - 70, y - 30, 160, 70); }
     sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over';
@@ -345,6 +389,7 @@ class Game {
     for (const d of w.doors) push(d.rx + d.rw / 2, d.ry + 10, 18, w.ch[d.ch] ? '#8affc0' : '#ff6a5a', 0.3);
     if (w.exit) push(w.exit.x * TS + 8, w.exit.y * TS + 8, 90 + Math.sin(t * 2) * 6, '#ffeaf8', 1.2);
     for (const p of w.plates) push(p.x * TS + 8, p.y * TS + 12, 16, p.pressed ? '#8affc0' : '#ffb04a', 0.4);
+    if (this.level.decor) for (const d of this.level.decor) { if (d.x < camX - 30 || d.x > camX + this.VW + 30 || d.y < camY - 30 || d.y > camY + this.VH + 30) continue; push(d.x, d.y, 22, d.col, 0.5 + 0.12 * Math.sin(t * 1.7 + d.x)); }
     return L;
   }
   drawLights(sc, camX, camY, z, t) {
@@ -373,7 +418,6 @@ class Game {
     for (const d of w.doors) { if (!inView(d.rx, d.ry, 40)) continue; this.drawDoor(sc, d, camX, camY, t); }
     for (const l of w.lifts) { if (!inView(l.px, l.py, 60)) continue; const x = Math.round(l.px - camX), y = Math.round(l.py - camY); sc.fillStyle = '#4a3a30'; sc.fillRect(x + 2, Math.round(l.y2 * TS - camY) - 8, 1, y - (l.y2 * TS - camY) + 8); sc.fillRect(x + l.rw - 3, Math.round(l.y2 * TS - camY) - 8, 1, y - (l.y2 * TS - camY) + 8); R(sc, x, y, l.rw, 6, '#2a140e'); R(sc, x, y, l.rw, 1, '#e7a35a'); R(sc, x, y + 1, l.rw, 3, '#8a5a30'); R(sc, x, y + 4, l.rw, 2, '#4a2a18'); for (let k = 3; k < l.rw; k += 8) R(sc, x + k, y + 2, 1, 1, '#d9d2c4'); }
     for (const k of w.crumbles) { if (k.st >= 2 || !inView(k.rx, k.ry, 20)) continue; const sh = k.st === 1 ? Math.round(Math.sin(t * 60) * 1) : 0; const x = k.rx - camX + sh, y = k.ry - camY; R(sc, x, y, k.rw, 5, '#241008'); R(sc, x, y, k.rw, 1, '#d99a5a'); R(sc, x, y + 1, k.rw, 3, '#8a5028'); for (let i = 4; i < k.rw; i += 9) { R(sc, x + i, y + 1, 1, 3, '#3a1c0e'); } if (k.st === 1) for (let i = 2; i < k.rw; i += 6) R(sc, x + i, y + 2, 2, 1, '#1a0a05'); }
-    if (w.exit) { const e = w.exit; const x = e.x * TS - camX, y = e.y * TS - camY; R(sc, x - 18, y - 28, 52, 44, '#fff4fb'); }
   }
   drawMural(sc, x, y, t, text) {
     sc.globalAlpha = 0.85; R(sc, x, y - 6, 16, 22, '#1a0c12'); R(sc, x + 1, y - 5, 14, 20, '#4a2a2a'); sc.globalAlpha = 1;
@@ -399,14 +443,26 @@ class Game {
     for (const g of w.ghosts) { if (!inView(g.rx, g.ry, 20)) continue; const v = clamp(g.vis / 1.2, 0, 1); const x = g.rx - camX, y = g.ry - camY; const a = Math.max(v, 0.1 + 0.06 * Math.sin(t * 2 + g.x)); sc.globalAlpha = a; R(sc, x, y, g.rw, 4, '#1d6a6a'); R(sc, x, y, g.rw, 1, '#c8fff0'); R(sc, x + 1, y + 1, g.rw - 2, 2, '#52e0d0'); for (let i = 3; i < g.rw - 3; i += 6) R(sc, x + i, y + 3, 1, 1 + (i % 4), '#9afff0'); if (v > 0.2) for (let i = 0; i < 3; i++) R(sc, x + ((t * 20 + i * 17 + g.x * 3) % g.rw) | 0, y - 2 - (t * 10 + i * 5) % 6 | 0, 1, 1, '#e8fff8'); sc.globalAlpha = 1; }
     for (const s of w.shards) { if (s.got || !inView(s.x * TS, s.y * TS, 20)) continue; const x = Math.round(s.x * TS + 8 - camX), y = Math.round(s.y * TS + 8 - camY + Math.sin(t * 2.4 + s.ph) * 2); R(sc, x - 1, y - 4, 2, 8, '#ffd23f'); R(sc, x - 3, y - 2, 6, 4, '#ffd23f'); R(sc, x - 1, y - 3, 2, 6, '#fff6c8'); R(sc, x - 2, y - 1, 4, 2, '#fff6c8'); if (Math.sin(t * 5 + s.ph) > 0.8) { R(sc, x + 3, y - 4, 1, 3, '#fff'); R(sc, x + 2, y - 3, 3, 1, '#fff'); } }
     for (const r of w.relics) { if (r.got || !inView(r.x * TS, r.y * TS, 20)) continue; const x = Math.round(r.x * TS + 8 - camX), y = Math.round(r.y * TS + 6 - camY + Math.sin(t * 2) * 2); R(sc, x - 4, y - 5, 8, 10, '#1a1030'); R(sc, x - 3, y - 4, 6, 8, '#6a4ad0'); R(sc, x - 2, y - 3, 4, 6, '#c8a8ff'); R(sc, x - 1, y - 2, 2, 4, '#fff'); for (let i = 0; i < 4; i++) { const a = t * 2 + i * 1.57; R(sc, x + Math.round(Math.cos(a) * 8), y + Math.round(Math.sin(a) * 6), 1, 1, '#e8d8ff'); } }
-    if (w.exit) { const e = w.exit; const x = e.x * TS - camX, y = e.y * TS - camY; const lg = sc.createLinearGradient(0, y - 30, 0, y + 20); lg.addColorStop(0, 'rgba(255,240,250,0.95)'); lg.addColorStop(1, 'rgba(255,200,230,0.35)'); sc.fillStyle = lg; sc.fillRect(x - 18, y - 28, 52, 44); for (let i = 0; i < 6; i++) { sc.globalAlpha = 0.25; R(sc, x - 14 + i * 9 + Math.sin(t + i) * 2, y - 28, 3, 44, '#fff'); } sc.globalAlpha = 1; }
+    if (w.exit) { // soft beams of light pouring down from the opening
+      const e = w.exit; const cx = e.x * TS + 8 - camX, top = (e.y - 4) * TS - camY;
+      if (cx > -120 && cx < this.VW + 120 && top < this.VH + 40) {
+        sc.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 7; i++) { const bx = cx - 60 + i * 20 + Math.sin(t * 0.7 + i * 1.7) * 4, wdt = 8 + (i % 3) * 5, a = 0.10 + 0.05 * Math.sin(t * 1.3 + i);
+          const g = sc.createLinearGradient(0, top, 0, top + 150); g.addColorStop(0, `rgba(255,240,250,${a + 0.15})`); g.addColorStop(1, 'rgba(255,200,235,0)'); sc.fillStyle = g;
+          sc.beginPath(); sc.moveTo(bx, top); sc.lineTo(bx + wdt, top); sc.lineTo(bx + wdt * 2.2 + (i - 3) * 6, top + 150); sc.lineTo(bx - wdt * 0.6 + (i - 3) * 6, top + 150); sc.closePath(); sc.fill(); }
+        sc.globalAlpha = 0.6; sc.drawImage(lightSprite('#fff0fa', true), cx - 70, top - 40, 140, 100); sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over';
+      }
+    }
   }
   drawChars(sc, camX, camY, t) {
     const w = this.world;
     const order = [w.p, w.a];
     for (const c of order) {
       const fx = c.x + c.w / 2 - camX, fy = c.y + c.h - camY;
+      const o = c === w.sol ? w.umbra : w.sol;
+      if (c.ground && Math.abs(c.vx) < 5 && !c.dead && !c.cmd?.mx && Math.abs(w.cx(o) - w.cx(c)) < 90 && Math.abs(w.cx(o) - w.cx(c)) > 3) c.face = Math.sign(w.cx(o) - w.cx(c));
       let pose = poseFor(c, t, w); if (c.emoteKind) pose = this.emotePose(c, pose, t);
+      if (c.anim === 'idle' && c.animT > 6 && !c.emoteKind) { pose.sy = 0.86; pose.sx = 1.1; pose.armL = pose.armR = -1; if (Math.sin(t * 0.9 + (c.id === 'sol' ? 0 : 2)) > 0.6) pose.eyes = 'closed'; }
       // shadow blob
       if (c.ground && !c.dead) { sc.globalAlpha = 0.28; R(sc, fx - 4, fy - 1, 8, 2, '#000'); sc.globalAlpha = 1; }
       drawCreature(sc, c.id, fx, fy, c.face || 1, pose, t + (c.id === 'umbra' ? 0.6 : 0));

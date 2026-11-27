@@ -2,30 +2,34 @@
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const raw = fs.readFileSync(path.join(__dirname, '../src/08_audio.js'), 'utf8');
-// Strict pass: remove the error-swallowing try/catch in play() and the scheduler so hidden bugs surface.
-const strictSrc = raw.replace('try { SFX[name](opts || {}); } catch (e) {}', 'SFX[name](opts || {});')
-  .replace('function tick() {\n    try {', 'function tick() {\n    {').replace('    } catch (e) {}\n  }\n\n  // ---------- public API', '    }\n  }\n\n  // ---------- public API');
-if (strictSrc.split('catch (e) {}').length >= raw.split('catch (e) {}').length - 1) { console.error('FAIL: strict patch did not apply'); process.exit(1); }
+// Strict pass: disable the error-swallowing guard() in play() and the scheduler so hidden bugs surface.
+const strictSrc = raw.replace('const SAFE = true;', 'const SAFE = false;');
+if (strictSrc === raw) { console.error('FAIL: strict patch did not apply'); process.exit(1); }
 let src = raw;
 let fail = 0;
 const ok = (c, m) => { if (!c) { fail++; console.error('FAIL:', m); } };
 
 function P(v) {
   return {
-    value: v,
-    setValueAtTime(x, t) { chk(x, t); return this; },
-    linearRampToValueAtTime(x, t) { chk(x, t); return this; },
-    exponentialRampToValueAtTime(x, t) { chk(x, t); if (!(x > 0)) throw new Error('exp ramp to ' + x); return this; },
-    setTargetAtTime(x, t, tc) { chk(x, t); if (!(tc > 0)) throw new Error('bad tc'); return this; },
-    cancelScheduledValues() { return this; }
+    value: v, ev: [],
+    // `final` = value the param settles at after all scheduled events (exact for set/linear, asymptotic for target)
+    get final() { const e = this.ev[this.ev.length - 1]; return e ? e.v : this.value; },
+    get finalExact() { const e = this.ev[this.ev.length - 1]; return e ? e.k !== 'target' : true; },
+    setValueAtTime(x, t) { chk(x, t); this.ev.push({ k: 'set', v: x, t }); return this; },
+    linearRampToValueAtTime(x, t) { chk(x, t); this.ev.push({ k: 'lin', v: x, t }); return this; },
+    exponentialRampToValueAtTime(x, t) { chk(x, t); if (!(x > 0)) throw new Error('exp ramp to ' + x); this.ev.push({ k: 'exp', v: x, t }); return this; },
+    setTargetAtTime(x, t, tc) { chk(x, t); if (!(tc > 0)) throw new Error('bad tc'); this.ev.push({ k: 'target', v: x, t }); return this; },
+    cancelScheduledValues(t) { chk(0, t); this.ev = this.ev.filter(e => e.t < t); return this; },
+    cancelAndHoldAtTime() { throw new Error('cancelAndHoldAtTime is missing on older iOS'); }
   };
 }
 function chk(x, t) { if (!isFinite(x) || !isFinite(t) || t < 0) throw new Error('non-finite param value/time ' + x + ' @ ' + t); }
-let nodes = 0;
+let nodes = 0, starts = 0;
 function node(extra) {
   nodes++;
   return Object.assign({
-    connect(d) { if (!d) throw new Error('connect(undefined)'); return d; },
+    outs: [],
+    connect(d) { if (!d) throw new Error('connect(undefined)'); this.outs.push(d); return d; },
     disconnect() {}
   }, extra);
 }
@@ -33,17 +37,17 @@ function source() {
   let started = false;
   return node({
     frequency: P(440), detune: P(0), playbackRate: P(1), type: 'sine', buffer: null, loop: false,
-    start(t) { if (started) throw new Error('double start'); started = true; },
+    start(t) { if (started) throw new Error('double start'); started = true; starts++; },
     stop() { if (!started) throw new Error('stop before start'); }
   });
 }
 let lastCtx = null;
 class FakeCtx {
-  constructor() { this.currentTime = 0; this.sampleRate = 44100; this.state = 'suspended'; this.destination = node({}); lastCtx = this; }
+  constructor() { this.currentTime = 0; this.sampleRate = 44100; this.state = 'suspended'; this.destination = node({}); this.gains = []; lastCtx = this; }
   resume() { this.state = 'running'; return Promise.resolve(); }
   suspend() { this.state = 'suspended'; return Promise.resolve(); }
   close() { return Promise.resolve(); }
-  createGain() { return node({ gain: P(1) }); }
+  createGain() { const g = node({ gain: P(1) }); this.gains.push(g); return g; }
   createOscillator() { return source(); }
   createBufferSource() { return source(); }
   createBiquadFilter() { return node({ type: 'lowpass', frequency: P(350), Q: P(1), gain: P(0) }); }
@@ -54,7 +58,7 @@ class FakeCtx {
   }
   createConvolver() { return node({ buffer: null, normalize: true }); }
   createDelay() { return node({ delayTime: P(0) }); }
-  createDynamicsCompressor() { return node({ threshold: P(-24), knee: P(30), ratio: P(12), attack: P(0.003), release: P(0.25) }); }
+  createDynamicsCompressor() { return this.comp = node({ threshold: P(-24), knee: P(30), ratio: P(12), attack: P(0.003), release: P(0.25) }); }
   createStereoPanner() { return node({ pan: P(0) }); }
   createWaveShaper() { return node({ curve: null }); }
 }
@@ -87,8 +91,39 @@ try {
   ok(lastCtx.state === 'running', 'resumed');
   NAMES.forEach(n => { A.play(n); A.play(n, { vol: 0.5, pan: -0.7, pitch: 1.3 }); A.play(n, { vol: 2, pan: 5, pitch: -1 }); });
   A.play('nope'); A.play(undefined); A.play('toString'); A.play('__proto__', {});
-  const n0 = nodes; for (let i = 0; i < 200; i++) A.play('step'); ok(nodes - n0 < 200 * 8, 'step voice cap limits nodes'); flush();
-  const n1 = nodes; A.play('step'); ok(nodes > n1, 'step plays again after voices freed');
+  flush(); lastCtx.currentTime += 1;
+  // rate limiting: 20 calls in the same instant -> at most 3 voices (expect exactly 1)
+  let maxPer = 0;
+  for (let i = 0; i < 6; i++) { lastCtx.currentTime += 0.5; const s0 = starts; A.play('step'); maxPer = Math.max(maxPer, starts - s0); flush(); }
+  ok(maxPer > 0, 'single step starts sources');
+  lastCtx.currentTime += 1;
+  { const s0 = starts; for (let i = 0; i < 20; i++) A.play('step'); const v = (starts - s0) / maxPer; ok(v <= 1, 'step rate limit: ' + v + ' voices from 20 same-instant calls'); flush(); }
+  // per-name voice cap: steps every 70 ms without voices being freed -> capped at 3
+  lastCtx.currentTime += 1;
+  { const s0 = starts; for (let i = 0; i < 20; i++) { lastCtx.currentTime += 0.07; A.play('step'); } ok(starts - s0 <= 3 * maxPer, 'step voice cap 3: ' + (starts - s0) + ' sources'); }
+  { const s0 = starts; for (let i = 0; i < 10; i++) { lastCtx.currentTime += 0.2; A.play('rope_snap_soft'); } ok(starts - s0 <= 3, 'rope cap 1: ' + (starts - s0)); }
+  flush();
+  { lastCtx.currentTime += 1; const n1 = nodes; A.play('step'); ok(nodes > n1, 'step plays again after voices freed'); flush(); }
+  // 200 calls at a frame rate do not explode
+  { const n0 = nodes; for (let i = 0; i < 200; i++) { lastCtx.currentTime += 0.016; A.play('step'); A.play('drip'); A.play('land'); if (i % 30 === 0) flush(); } ok(nodes - n0 < 200 * 12, 'frame-rate spam bounded: ' + (nodes - n0)); flush(); }
+  // volumes: master gain node is the one feeding the compressor
+  const masterG = lastCtx.gains.find(g => g.outs.includes(lastCtx.comp));
+  ok(!!masterG, 'found master gain');
+  const before = masterG.gain.final;
+  A.setVolumes({ master: 0.3 }); ok(Math.abs(masterG.gain.final - before) > 1e-6 && masterG.gain.final > 0, 'setVolumes changes master gain');
+  const busFinals = () => lastCtx.gains.filter(g => g.outs.includes(masterG)).map(g => g.gain.final).join(',');
+  const b0 = busFinals(); A.setVolumes({ music: 0.1, sfx: 0.4 }); ok(busFinals() !== b0, 'setVolumes changes music/sfx bus gains');
+  for (let i = 0; i < 50; i++) A.setVolumes({ master: i / 50 }); // slider drag
+  A.setVolumes({ master: 0 });
+  ok(masterG.gain.final === 0 && masterG.gain.finalExact, 'volume 0 -> master gain exactly 0 (' + masterG.gain.final + ')');
+  ok(A.getVolumes().master === 0, 'getVolumes reflects 0');
+  { const s0 = starts; lastCtx.currentTime += 1; A.play('ui'); ok(starts === s0, 'no voices at master 0'); }
+  A.setVolumes({ master: 0.8, music: 0.6, sfx: 0.8 });
+  // setBiome every frame: same value creates no nodes
+  A.setBiome('cave'); { const n0 = nodes; for (let i = 0; i < 100; i++) A.setBiome('cave'); ok(nodes === n0, 'setBiome same value creates nodes: ' + (nodes - n0)); }
+  // generative music node budget (~10 nodes/s)
+  { flush(); const n0 = nodes, sec = 300; for (let s = 0; s < sec * 4; s++) { lastCtx.currentTime += 0.25; intervalFn && intervalFn(); if (s % 8 === 0) flush(); }
+    const rate = (nodes - n0) / sec; ok(rate <= 10, 'music nodes/s ' + rate.toFixed(2)); console.log('cave music nodes/s:', rate.toFixed(2)); flush(); }
   A.setVolumes({ master: 0.5, music: 0.2, sfx: 1 }); A.setVolumes({ music: 'x', sfx: 3 }); A.setVolumes(null);
   const v = A.getVolumes(); ok(v.master === 0.5 && v.music === 0.2 && v.sfx === 1, 'setVolumes ' + JSON.stringify(v));
   for (let i = 0; i <= 100; i++) { A.setTension(i / 100); A.setTension(NaN); }
@@ -100,7 +135,22 @@ try {
   A.setIntensity(1); run(60); A.setIntensity(0);
   A.stopMusic(); run(10); A.resumeMusic(); run(10);
   A.suspend(); run(5); A.play('ui'); A.resume(); lastCtx.state = 'running'; run(10);
+  // iOS 'interrupted' state: play is a no-op, init/resume try to resume
+  lastCtx.state = 'interrupted'; { const s0 = starts; lastCtx.currentTime += 1; A.play('ui'); ok(starts === s0, 'no play while interrupted'); }
+  A.init(); ok(lastCtx.state === 'running', 'init resumes from interrupted');
+  lastCtx.state = 'interrupted'; A.resume(); ok(lastCtx.state === 'running', 'resume() calls ctx.resume');
   console.log('nodes created:', nodes);
+
+  // 3) Old iOS: no StereoPanner (PannerNode fallback) and no panner at all
+  class OldCtx extends FakeCtx { }
+  OldCtx.prototype.createStereoPanner = undefined;
+  OldCtx.prototype.createPanner = function () { return node({ panningModel: 'HRTF', setPosition(x, y, z) { if (!isFinite(x + y + z)) throw new Error('bad pos'); } }); };
+  const B = load({ webkitAudioContext: OldCtx }); ok(B.init() === true, 'old init');
+  NAMES.forEach(n => { lastCtx.currentTime += 0.3; B.play(n, { pan: -0.8 }); }); B.setBiome('cave'); run(20);
+  class NoPanCtx extends FakeCtx { }
+  NoPanCtx.prototype.createStereoPanner = undefined;
+  const C = load({ AudioContext: NoPanCtx }); ok(C.init() === true, 'nopan init');
+  NAMES.forEach(n => { lastCtx.currentTime += 0.3; C.play(n, { pan: 0.8 }); }); C.setBiome('forest'); run(20);
 } catch (e) { fail++; console.error('THREW (' + mode + '):', e && e.stack || e); }
 }
 

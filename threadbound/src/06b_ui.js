@@ -34,7 +34,7 @@ Object.assign(Game.prototype, {
     if (title) this.T(title, x + w / 2, y + 26, 20, '#ffe3a6', 'center');
   },
   drawHUD() {
-    const h = this.hctx, W = this.iw, H = this.ih; h.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); h.clearRect(0, 0, W, H);
+    const h = this.hctx, W = this.iw, H = this.ih; h.setTransform(this.hdpr || this.dpr, 0, 0, this.hdpr || this.dpr, 0, 0); h.clearRect(0, 0, W, H);
     this.sliders = [];
     if (this.state === 'play' || this.state === 'win' || this.state === 'story') TBInput.hitUI = []; else TBInput.hitUI = [];
     TBInput.onDrag = (x, y) => this.onDrag(x, y); TBInput.onRelease = () => { if (this.dragSlider) { this.saveSettings(); TBInput.save(); } this.dragSlider = null; };
@@ -44,6 +44,7 @@ Object.assign(Game.prototype, {
     if (s === 'pause') this.drawPause(h, W, H);
     if (s === 'settings') this.drawSettings(h, W, H);
     if (s === 'ach') this.drawAch(h, W, H);
+    if (s === 'help') this.drawHelp(h, W, H);
     if (s === 'win2') this.drawWin2(h, W, H);
     if (s === 'story' && this.story) this.story.drawOverlay(h, W, H);
     if (this.story && s !== 'story') this.story.drawCards(h, W, H);
@@ -56,13 +57,15 @@ Object.assign(Game.prototype, {
   },
   drawPlayHUD(h, W, H) {
     const w = this.world, u = clamp(H / 390, 0.8, 1.25);
+    if (this.state === 'win') { for (const sb of this.subs) { const a = clamp(Math.min(sb.t / 0.6, (sb.dur - sb.t) / 0.8), 0, 1); h.globalAlpha = a; this.T(sb.text, W / 2, H * 0.3, 20 * u, '#fff2d6', 'center', 600); h.globalAlpha = 1; } for (const b of this.bubbles) this.drawBubble(h, b, u); return; }
     if (this.state !== 'edit') {
       // altitude pill
       const row = w.cy(w.a) / TS, m = Math.max(0, Math.round((START_ROW - row) * M_PER_TILE));
+      const sl = (this.safe && this.safe.l) || 0; h.save(); h.translate(sl, 0);
       rr(h, 14, 12, 118 * u, 34 * u, 12 * u); h.fillStyle = 'rgba(30,20,70,0.62)'; h.fill(); h.lineWidth = 2; h.strokeStyle = 'rgba(150,130,255,0.55)'; h.stroke();
       h.fillStyle = '#c7b6ff'; h.beginPath(); h.moveTo(26, 38 * u); h.lineTo(36, 20 * u); h.lineTo(46, 38 * u); h.closePath(); h.fill(); h.fillStyle = '#fff'; h.beginPath(); h.moveTo(33, 25 * u); h.lineTo(36, 20 * u); h.lineTo(39, 25 * u); h.closePath(); h.fill();
       const txt = m + 'm'; h.font = `800 ${24 * u}px ${UIF}`; h.textAlign = 'left'; h.textBaseline = 'middle';
-      h.fillStyle = 'rgba(255,90,160,0.8)'; h.fillText(txt, 58 + 1.5, 30 * u + 1); h.fillStyle = 'rgba(80,220,255,0.8)'; h.fillText(txt, 58 - 1.5, 30 * u); h.fillStyle = '#fff'; h.fillText(txt, 58, 29 * u);
+      h.fillStyle = 'rgba(255,90,160,0.8)'; h.fillText(txt, 58 + 1.5, 30 * u + 1); h.fillStyle = 'rgba(80,220,255,0.8)'; h.fillText(txt, 58 - 1.5, 30 * u); h.fillStyle = '#fff'; h.fillText(txt, 58, 29 * u); h.restore();
       // link indicator
       const cx = W / 2, cy = 30 * u, sp = 46 * u; const act = w.active;
       const tens = w.tension;
@@ -80,15 +83,15 @@ Object.assign(Game.prototype, {
       this.T(w.shardsGot.size + ' / ' + w.shards.length, sx, 30 * u, 16 * u, '#ffe9a0', 'right', 800);
       h.fillStyle = '#ffd23f'; const dx = sx - h.measureText(w.shardsGot.size + ' / ' + w.shards.length).width - 14; h.beginPath(); h.moveTo(dx, 30 * u - 7); h.lineTo(dx + 5, 30 * u); h.lineTo(dx, 30 * u + 7); h.lineTo(dx - 5, 30 * u); h.closePath(); h.fill();
       // toasts
-      let ty = 74 * u; for (const t of this.toasts) { const a = clamp(Math.min(t.t / 0.25, (t.dur - t.t) / 0.4), 0, 1); h.globalAlpha = a; const wd = t.small ? 190 : 250; rr(h, W / 2 - wd / 2, ty - 16 * u + (1 - a) * -8, wd, (t.small ? 34 : 46) * u, 12); h.fillStyle = 'rgba(20,10,40,0.82)'; h.fill(); h.strokeStyle = 'rgba(255,214,150,0.5)'; h.lineWidth = 1.5; h.stroke();
-        this.T(t.title, W / 2, ty - 2 * u + (1 - a) * -8, 13 * u, '#ffd98a', 'center'); if (t.text) this.T(t.text, W / 2, ty + 16 * u + (1 - a) * -8, 15 * u, '#fff', 'center', 800); ty += (t.small ? 40 : 54) * u; h.globalAlpha = 1; }
+      let ty = 74 * u; const tcx = (sl || 0) + 14 + 92; for (const t of this.toasts) { const a = clamp(Math.min(t.t / 0.25, (t.dur - t.t) / 0.4), 0, 1); h.globalAlpha = a; const wd = 184; rr(h, tcx - wd / 2, ty - 16 * u + (1 - a) * -8, wd, (t.small ? 34 : 46) * u, 12); h.fillStyle = 'rgba(20,10,40,0.82)'; h.fill(); h.strokeStyle = 'rgba(255,214,150,0.5)'; h.lineWidth = 1.5; h.stroke();
+        this.T(t.title, tcx, ty - 2 * u + (1 - a) * -8, 13 * u, '#ffd98a', 'center'); if (t.text) this.T(t.text, tcx, ty + 16 * u + (1 - a) * -8, 15 * u, '#fff', 'center', 800); ty += (t.small ? 40 : 54) * u; h.globalAlpha = 1; }
       // ability cooldown arc
       if (TBInput.touchMode && TBInput.br) { const bx = TBInput.bx[2], by = TBInput.by[2], br = TBInput.br[2]; const a = w.a; if (a.abilCD > 0) { const k = a.abilCD / (a.id === 'sol' ? 1.2 : 3.2); h.beginPath(); h.arc(bx, by, br + 3, -Math.PI / 2, -Math.PI / 2 + 6.283 * k); h.lineWidth = 4; h.strokeStyle = 'rgba(255,255,255,0.7)'; h.stroke(); } }
       // hint
-      if (w.hint && this.state === 'play') { const txt = w.hint; h.font = `600 ${15 * u}px ${UIF}`; const maxW = Math.min(W * 0.7, 560); const lines = this.wrap(h, txt, maxW - 28); const bh = lines.length * 20 * u + 16; const by = H - bh - 22 * u - (TBInput.touchMode ? 8 : 0);
-        rr(h, W / 2 - maxW / 2, by, maxW, bh, 12); h.fillStyle = 'rgba(16,8,30,0.8)'; h.fill(); h.lineWidth = 1.5; h.strokeStyle = 'rgba(255,214,150,0.45)'; h.stroke(); lines.forEach((l, i) => this.T(l, W / 2, by + 16 * u + i * 20 * u, 15 * u, '#ffeccc', 'center', 600)); }
+      const hintTxt = w.hint || this.helpHint; if (hintTxt && this.state === 'play') { const txt = hintTxt; h.font = `600 ${15 * u}px ${UIF}`; const maxW = Math.min(W * 0.5, 470); const lines = this.wrap(h, txt, maxW - 28); const bh = lines.length * 20 * u + 16; const by = 62 * u; if (this._hintTxt !== txt) { this._hintTxt = txt; this._hintA = 0; } this._hintA = Math.min(1, (this._hintA || 0) + 0.06); h.globalAlpha = this._hintA;
+        rr(h, W / 2 - maxW / 2, by, maxW, bh, 12); h.fillStyle = 'rgba(16,8,30,0.8)'; h.fill(); h.lineWidth = 1.5; h.strokeStyle = 'rgba(255,214,150,0.45)'; h.stroke(); lines.forEach((l, i) => this.T(l, W / 2, by + 16 * u + i * 20 * u, 15 * u, '#ffeccc', 'center', 600)); h.globalAlpha = 1; } else this._hintTxt = null;
       // subtitles
-      for (const sb of this.subs) { const a = clamp(Math.min(sb.t / 0.6, (sb.dur - sb.t) / 0.8), 0, 1); h.globalAlpha = a; this.T(sb.text, W / 2, H * 0.27, 21 * u, sb.col || '#fff2d6', 'center', 600); h.globalAlpha = 1; }
+      for (const sb of this.subs) { const a = clamp(Math.min(sb.t / 0.6, (sb.dur - sb.t) / 0.8), 0, 1); h.globalAlpha = a; this.T(sb.text, W / 2, H * 0.36, 20 * u, sb.col || '#fff2d6', 'center', 600); h.globalAlpha = 1; }
       // bubbles
       for (const b of this.bubbles) this.drawBubble(h, b, u);
     }
@@ -99,7 +102,7 @@ Object.assign(Game.prototype, {
       this.T('Перетащи кнопки пальцем, куда удобно', W / 2, 28, 16, '#ffe3a6', 'center');
       const rects = { done: { x: W / 2 - 150, y: 40, w: 140, h: 34 }, reset: { x: W / 2 + 10, y: 40, w: 140, h: 34 } };
       this.btn('Готово', rects.done.x, rects.done.y, rects.done.w, rects.done.h, () => {}, { noHit: true, size: 16 }); this.btn('Сбросить', rects.reset.x, rects.reset.y, rects.reset.w, rects.reset.h, () => {}, { noHit: true, size: 16 });
-      if (TBInput.anyTapPressed) { const p = TBInput.pointer; const inR = (r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; if (inR(rects.done)) { TBInput.save(); this.setState('settings'); TBInput.forceShow = false; } else if (inR(rects.reset)) { TBInput.reset(); } }
+      if (this.inpF && this.inpF.anyTapPressed) { this.inpF.anyTapPressed = false; const p = TBInput.pointer; const inR = (r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; if (inR(rects.done)) { TBInput.save(); this.setState('settings'); TBInput.forceShow = false; } else if (inR(rects.reset)) { TBInput.reset(); } }
     }
   },
   wrap(h, text, maxW) { const words = text.split(' '); const lines = []; let cur = ''; for (const wd of words) { const t = cur ? cur + ' ' + wd : wd; if (h.measureText(t).width > maxW && cur) { lines.push(cur); cur = wd; } else cur = t; } if (cur) lines.push(cur); return lines; },
@@ -135,6 +138,7 @@ Object.assign(Game.prototype, {
     this.btn('Настройки', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('settings'); }, { size: 20 * u }); y += bh + gap;
     this.btn('Достижения', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('ach'); }, { size: 20 * u });
     this.T('Глава I · Забытая шахта', cx, H - 18, 12, 'rgba(232,216,255,0.6)', 'center', 500);
+    this.btn('Как играть', W - 150 - ((this.safe && this.safe.r) || 0) - 16, H - 52, 150, 36, () => { this.returnTo = 'menu'; this.setState('help'); }, { size: 15, fill: 'rgba(24,12,40,0.55)' });
     if (this.fade > 0.99 && !this._menuInit) this._menuInit = true;
   },
   beginNew() { this.fadeTo = 1; this.fadeSpeed = 3; this._pend = () => this.newGame(); this._pendT = 0.35; },
@@ -147,6 +151,7 @@ Object.assign(Game.prototype, {
     this.btn('С контрольной точки', x, y, bw, bh, () => this.restartCheckpoint(), { size: 18 * u }); y += bh + 10 * u;
     this.btn('Настройки', x, y, bw, bh, () => { this.returnTo = 'pause'; this.setState('settings'); }, { size: 19 * u }); y += bh + 10 * u;
     this.btn('В главное меню', x, y, bw, bh, () => this.toMenu(), { size: 19 * u });
+    this.btn('Как играть', W - 150 - ((this.safe && this.safe.r) || 0) - 16, H - 52, 150, 36, () => { this.returnTo = 'pause'; this.setState('help'); }, { size: 15, fill: 'rgba(24,12,40,0.55)' });
     const w = this.world; this.T(`Осколки ${w.shardsGot.size}/${w.shards.length} · Воспоминания ${w.relicsGot.size}/${w.relics.length} · Падения ${w.deaths}`, W / 2, H - 22, 13, '#d8c8ff', 'center', 500);
   },
   drawSettings(h, W, H) {
@@ -166,6 +171,7 @@ Object.assign(Game.prototype, {
     this.toggle('Режим левши', rx, y, colW, cs.leftHanded, (v) => { cs.leftHanded = v; TBInput.save(); TBInput._layout && TBInput._layout(); }); y += 40 * u;
     this.btn('Расположить кнопки', rx, y, colW, 36 * u, () => { TBInput.forceShow = true; TBInput.touchMode = true; this.setState('edit'); TBInput.editMode = true; TBInput.uiMode = false; }, { size: 15 });
     this.btn('Назад', px + pw / 2 - 90, py + ph - 52 * u, 180, 40 * u, () => { this.saveSettings(); TBInput.save(); this.setState(this.returnTo || 'menu'); }, { size: 18 });
+    this.T('Совет: держи телефон горизонтально. Звук включится после первого касания экрана.', px + pw / 2, py + ph - 70 * u, 12, 'rgba(232,216,255,0.55)', 'center', 500);
     if (document.fullscreenEnabled && !document.fullscreenElement) this.btn('Полный экран', lx, py + ph - 52 * u, 150, 36 * u, () => { try { document.documentElement.requestFullscreen(); } catch (e) {} }, { size: 13, fill: 'rgba(24,12,40,0.5)' });
   },
   drawAch(h, W, H) {
@@ -178,6 +184,25 @@ Object.assign(Game.prototype, {
       this.T(a.name, x + 40, y + rh * 0.34, 15 * u, got ? '#fff2d0' : '#a898c8', 'left', 700); this.T(a.desc, x + 40, y + rh * 0.72, 12 * u, got ? '#e8d8ff' : '#7a6a98', 'left', 500); });
     this.btn('Назад', W / 2 + 10, py + ph - 48, 150, 38, () => this.setState(this.returnTo || 'menu'), { size: 17 });
     if (this.story) this.btn('Финал (предпросмотр)', W / 2 - 200, py + ph - 48, 200, 38, () => this.story.openEndingChoice(true), { size: 14, fill: 'rgba(24,12,40,0.5)' });
+  },
+  drawHelp(h, W, H) {
+    const u = clamp(H / 390, 0.75, 1.25); h.fillStyle = 'rgba(6,2,12,0.82)'; h.fillRect(0, 0, W, H);
+    const pw = Math.min(W - 30, 760), ph = H - 24, px = (W - pw) / 2, py = 12; this.panel(px, py, pw, ph, 'Как играть');
+    const rows = [
+      ['Левый палец', 'джойстик — там, где коснулся левой половины'],
+      ['↑  (большая справа)', 'прыжок; держи дольше — прыжок выше'],
+      ['Петля нити', 'держи — нить подтянет напарника; у рычага — тянуть'],
+      ['✦  Соль', 'свет: зажигает фонари, проявляет ступени и тайники'],
+      ['✦  Умбра', 'тень: 2 секунды проходит сквозь фиолетовые врата'],
+      ['⇄', 'сменить героя'],
+      ['◉  ждать', 'напарник стоит на месте (на плите) или идёт следом'],
+      ['Нить', 'герои всегда рядом; повис — раскачивайся джойстиком'],
+      ['Огни памяти', 'сохранение. Напарник выдернет тебя из шипов'],
+    ];
+    const lh = Math.min(30 * u, (ph - 110) / rows.length);
+    rows.forEach((r, i) => { const y = py + 60 + i * lh; this.T(r[0], px + 30, y, 14 * u, '#ffd98a', 'left', 800); this.T(r[1], px + 210, y, 13 * u, '#eadcff', 'left', 500); });
+    this.T('Настроить размер и место кнопок: Настройки → Расположить кнопки', W / 2, py + ph - 62, 12 * u, '#a898c8', 'center', 500);
+    this.btn('Понятно', W / 2 - 80, py + ph - 48, 160, 38, () => this.setState(this.returnTo || 'menu'), { size: 17 });
   },
   drawWin2(h, W, H) {
     const u = clamp(H / 390, 0.75, 1.25); h.fillStyle = 'rgba(8,3,18,0.8)'; h.fillRect(0, 0, W, H); const s = this.stats || {};

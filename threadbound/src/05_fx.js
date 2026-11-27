@@ -49,22 +49,27 @@ class Rope {
       }
       if (world) for (let i = 1; i < n - 1; i++) { // keep out of solid ground
         const p = pts[i]; const tx = Math.floor(p.x / TS), ty = Math.floor(p.y / TS);
-        if (world.isSolidTile(world.tileAt(tx, ty))) { p.y = ty * TS - 0.5; p.py = p.y; }
+        if (world.isSolidTile(world.tileAt(tx, ty)) && !world.isSolidTile(world.tileAt(tx, ty - 1))) { p.y = ty * TS - 0.5; p.py = p.y; }
       }
     }
   }
   draw(ctx, camX, camY, t, tension) {
     const pts = this.pts, n = pts.length; if (!n) return;
-    const cA = [255, 214, 100], cB = [150, 110, 255];
+    if (!Rope.pal) { // 16 hues along the thread (gold → violet) × 4 shimmer levels, built once
+      Rope.pal = []; Rope.glow = [];
+      for (let k = 0; k < 16; k++) { const f = k / 15; const r = lerp(255, 150, f), g = lerp(214, 110, f), b = lerp(100, 255, f);
+        Rope.glow.push([`rgba(${r | 0},${g | 0},${b | 0},0.3)`, `rgba(${r | 0},${g | 0},${b | 0},0.48)`]);
+        const row = []; for (let q = 0; q < 4; q++) { const tw = 0.75 + q * 0.0833; row.push(`rgb(${Math.min(255, r * tw + 40) | 0},${Math.min(255, g * tw + 30) | 0},${Math.min(255, b * tw + 30) | 0})`); } Rope.pal.push(row); }
+    }
+    const gi = tension > 0.5 ? 1 : 0;
     for (let i = 0; i < n - 1; i++) {
       const a = pts[i], b = pts[i + 1]; const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
-      for (let s = 0; s < steps; s++) {
-        const k = (i + s / steps) / (n - 1); const x = Math.round(lerp(a.x, b.x, s / steps) - camX), y = Math.round(lerp(a.y, b.y, s / steps) - camY);
-        const tw = 0.75 + 0.25 * Math.sin(t * 6 - k * 14);
-        const r = lerp(cA[0], cB[0], k), g = lerp(cA[1], cB[1], k), bb = lerp(cA[2], cB[2], k);
-        ctx.fillStyle = `rgba(${r | 0},${g | 0},${bb | 0},${0.28 + tension * 0.2})`; ctx.fillRect(x - 1, y - 1, 3, 3);
-        ctx.fillStyle = `rgb(${Math.min(255, r * tw + 40) | 0},${Math.min(255, g * tw + 30) | 0},${Math.min(255, bb * tw + 30) | 0})`; ctx.fillRect(x, y, 1, 1);
-      }
+      const k = (i + 0.5) / (n - 1), ki = Math.min(15, (k * 15) | 0);
+      ctx.fillStyle = Rope.glow[ki][gi];
+      for (let s = 0; s < steps; s += 2) ctx.fillRect(Math.round(lerp(a.x, b.x, s / steps) - camX) - 1, Math.round(lerp(a.y, b.y, s / steps) - camY) - 1, 3, 3);
+      const q = Math.max(0, Math.min(3, ((Math.sin(t * 6 - k * 14) + 1) * 2) | 0));
+      ctx.fillStyle = Rope.pal[ki][q];
+      for (let s = 0; s < steps; s++) ctx.fillRect(Math.round(lerp(a.x, b.x, s / steps) - camX), Math.round(lerp(a.y, b.y, s / steps) - camY), 1, 1);
     }
   }
 }

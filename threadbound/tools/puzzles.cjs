@@ -14,7 +14,7 @@ let fail = 0; const ok = (name, cond, info) => { console.log((cond ? 'PASS ' : '
 { const w = fresh(); w.active = 1; place(w.umbra, 53, 113); place(w.sol, 54, 113); run(w, 0.2, () => ({ abilityPressed: true })); run(w, 2, () => ({ moveX: 1 })); ok('umbra passes shadow gate', w.umbra.x / TS > 57, 'x=' + (w.umbra.x / TS).toFixed(1));
   w.active = 0; place(w.sol, 54, 113); run(w, 2, () => ({ moveX: 1 })); ok('sol blocked by gate', w.sol.x / TS < 56, 'x=' + (w.sol.x / TS).toFixed(1)); }
 // 4 lift
-{ const w = fresh(); place(w.sol, 46, 113); place(w.umbra, 47, 113); w.sol.gref = w.lifts[0]; w.levers.find((l) => l.ch === 'lift7').on = true; run(w, 14); ok('lift rises with riders', w.lifts[0].py / TS < 90 && w.sol.y / TS < 89, 'lift y=' + (w.lifts[0].py / TS).toFixed(1) + ' sol y=' + (w.sol.y / TS).toFixed(1)); }
+{ const w = fresh(); place(w.sol, 46, 113); place(w.umbra, 47, 113); w.sol.gref = w.lifts[0]; w.levers.find((l) => l.ch === 'lift7').on = true; run(w, 9.4); ok('lift rises with riders', w.lifts[0].py / TS < 90 && w.sol.y / TS < 89, 'lift y=' + (w.lifts[0].py / TS).toFixed(1) + ' sol y=' + (w.sol.y / TS).toFixed(1)); }
 // 5 crumble
 { const w = fresh(); place(w.sol, 27, 89); w.sol.x = 27 * TS + 6; w.sol.y = 89 * TS - 11; run(w, 0.3); const k = w.crumbles[0]; run(w, 0.9); ok('crumble falls then dies', k.st >= 1 || w.deaths > 0, 'st=' + k.st + ' deaths=' + w.deaths); }
 // 6 hoist at last step: umbra on step5 (x26-27 top 116), sol on plank row 113 near x=28
@@ -27,4 +27,18 @@ let fail = 0; const ok = (name, cond, info) => { console.log((cond ? 'PASS ' : '
 { const w = fresh(); w.follow = false; place(w.umbra, 38, 147); w.sol.x = 36 * TS; w.sol.y = 147 * TS - 11; w.sol.ground = true; w.active = 0; run(w, 0.3); run(w, 3, () => ({ moveX: -1 })); const d = Math.hypot(w.cx(w.sol) - w.cx(w.umbra), w.cy(w.sol) - w.cy(w.umbra)); ok('sol hangs on thread (no teleport)', d <= w.L + 6 && w.sol.y / TS > 147, 'dist=' + d.toFixed(0) + ' L=' + w.L.toFixed(0) + ' sol ' + fmt(w.sol)); }
 // 10 respawn after spikes
 { const w = fresh(); place(w.sol, 24, 150); w.sol.y = 151 * TS; place(w.umbra, 24, 150); w.umbra.x = 20 * TS; w.umbra.y = 149 * TS - 11; run(w, 0.5); ok('spikes kill', w.deaths >= 1); run(w, 2); ok('respawn alive at start', w.respawnT <= 0 && w.sol.y / TS < 150 && w.sol.dead === 0, fmt(w.sol)); }
+// 11 lift never strands: powered lift with nobody on it comes back down
+{ const w = fresh(); w.levers.find((l) => l.ch === 'lift7').on = true; place(w.sol, 53, 113); place(w.umbra, 54, 113); let sawTop = false, backDown = false;
+  for (let i = 0; i < 60 * 30; i++) { w.step(1 / 60, mkInp({})); const l = w.lifts[0]; if (l.py / TS < 89.2) sawTop = true; if (sawTop && l.py / TS > 112.8) backDown = true; }
+  ok('lift shuttles (no softlock on continue)', sawTop && backDown); }
+// 12 rescue: partner on safe ground pulls the other out of thorns once
+{ const w = fresh(); place(w.umbra, 22, 150); w.sol.x = 24.2 * TS; w.sol.y = 151.2 * TS; w.sol.vy = 100; w.sol.ground = false; let resc = 0; for (let i = 0; i < 40; i++) { w.step(1 / 60, mkInp({})); resc += w.events.filter((e) => e.type === 'rescue').length; w.events.length = 0; }
+  ok('rescue from spikes', resc >= 1 && w.deaths === 0, 'rescues=' + resc + ' deaths=' + w.deaths + ' sol ' + fmt(w.sol)); }
+// 13 every checkpoint respawns both heroes on solid ground, alive, not inside walls
+{ const w0 = fresh(); for (const k of w0.cps) { const w = fresh(); w.cpPos = { x: k.x * TS + 8, y: (k.y + 1) * TS, id: k.id }; w.respawnAll(false); run(w, 1.2);
+  const bad = w.chars.filter((c) => c.dead || !c.ground || w.inSolid(c, w.solidRects(c)) || w.deaths > 0); ok('checkpoint ' + k.id + ' respawn safe', bad.length === 0, bad.map(fmt).join(' ')); } }
+// 14 save → load restores checkpoint, levers, lamps, shards
+{ const w = fresh(); w.levers[0].on = true; w._lanternSave(); w.lanterns[0].lit = true; w._lanternSave(); w.save.cp = 4; w.shardsGot.add('s1'); w.save.shards = [...w.shardsGot];
+  const js = JSON.parse(JSON.stringify(w.save)); const w2 = new World(C.buildLevel1(), js); run(w2, 0.5);
+  ok('save/load', w2.cpPos.id === 4 && w2.levers[0].on && w2.lanterns[0].lit && w2.shards.find((s) => s.id === 's1').got && Math.abs(w2.sol.x / TS - 37.5) < 2, 'sol ' + fmt(w2.sol)); }
 console.log(fail ? fail + ' FAILED' : 'ALL PASS');
