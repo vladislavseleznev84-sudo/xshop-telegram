@@ -73,7 +73,7 @@ function buildTileLayer(lv) {
           const k = clamp((depth - 3) / 22, 0, 1); col = mix2(mix2(z.rock, z.dark, 0.35), z.dark, k);
           // strata, glowing ore veins and sparkle in the deep rock so big masses never look flat
           const sv = vnoise(X * 0.07 + Y * 0.025, Y * 0.11, 5), vv = Math.abs(vnoise(X * 0.045, Y * 0.045 + 3, 9) - 0.5);
-          if (vv < 0.012 && depth > 9) col = mix2(col, z.accent, 0.38 * (1 - vv / 0.012) + 0.1);
+          if (vv < 0.008 && depth > 9) col = mix2(col, z.accent, 0.2 * (1 - vv / 0.008) + 0.05);
           else if (sv > 0.66 && depth > 6) col = mix2(col, z.rimD, 0.12);
           if (depth > 8 && hash2(X, Y, 77) < 0.0016) col = mix2(z.accent, [255, 255, 255], 0.5);
         }

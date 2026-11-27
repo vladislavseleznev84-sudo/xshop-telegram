@@ -796,7 +796,7 @@ function buildTileLayer(lv) {
           const k = clamp((depth - 3) / 22, 0, 1); col = mix2(mix2(z.rock, z.dark, 0.35), z.dark, k);
           // strata, glowing ore veins and sparkle in the deep rock so big masses never look flat
           const sv = vnoise(X * 0.07 + Y * 0.025, Y * 0.11, 5), vv = Math.abs(vnoise(X * 0.045, Y * 0.045 + 3, 9) - 0.5);
-          if (vv < 0.012 && depth > 9) col = mix2(col, z.accent, 0.38 * (1 - vv / 0.012) + 0.1);
+          if (vv < 0.008 && depth > 9) col = mix2(col, z.accent, 0.2 * (1 - vv / 0.008) + 0.05);
           else if (sv > 0.66 && depth > 6) col = mix2(col, z.rimD, 0.12);
           if (depth > 8 && hash2(X, Y, 77) < 0.0016) col = mix2(z.accent, [255, 255, 255], 0.5);
         }
@@ -1303,8 +1303,8 @@ class Game {
     this.hdpr = Math.min(dpr, 2); this.hud.width = Math.floor(iw * this.hdpr); this.hud.height = Math.floor(ih * this.hdpr); this.hud.style.width = iw + 'px'; this.hud.style.height = ih + 'px';
     // vignette
     this.vig.width = VW; this.vig.height = VH; const vc = this.vig.getContext('2d');
-    const g = vc.createRadialGradient(VW / 2, VH / 2, VH * 0.35, VW / 2, VH / 2, Math.hypot(VW, VH) * 0.56);
-    g.addColorStop(0, 'rgba(8,2,14,0)'); g.addColorStop(1, 'rgba(8,2,14,0.62)'); vc.fillStyle = g; vc.fillRect(0, 0, VW, VH);
+    const g = vc.createRadialGradient(VW / 2, VH / 2, VH * 0.62, VW / 2, VH / 2, Math.hypot(VW, VH) * 0.62);
+    g.addColorStop(0, 'rgba(8,2,14,0)'); g.addColorStop(1, 'rgba(8,2,14,0.2)'); vc.fillStyle = g; vc.fillRect(0, 0, VW, VH);
     try {
       if (!this._probe) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; document.body.appendChild(d); this._probe = d; }
       const cs = getComputedStyle(this._probe); this.safe = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
@@ -1313,7 +1313,7 @@ class Game {
     TBInput.resize(iw, ih, dpr);
     if (this.world) this.snapCam();
   }
-  makeGrain() { const c = mkCanvas(128, 128), x = c.getContext('2d'), im = x.createImageData(128, 128); for (let i = 0; i < 128 * 128; i++) { const v = Math.random() < 0.5 ? 0 : 255; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = (Math.random() * 22) | 0; } x.putImageData(im, 0, 0); this.grain = c; this.grainPat = this.sctx.createPattern(c, 'repeat'); }
+  makeGrain() { const c = mkCanvas(128, 128), x = c.getContext('2d'), im = x.createImageData(128, 128); for (let i = 0; i < 128 * 128; i++) { const v = Math.random() < 0.5 ? 0 : 255; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = (Math.random() * 7) | 0; } x.putImageData(im, 0, 0); this.grain = c; this.grainPat = this.sctx.createPattern(c, 'repeat'); }
   makeBayer() { // 17 chunky ordered-dither masks for scene transitions
     const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]; this.bayer = [];
     for (let k = 0; k <= 16; k++) { const c = mkCanvas(8, 8), x = c.getContext('2d'); x.fillStyle = '#040108'; for (let i = 0; i < 16; i++) if (B[i] < k) x.fillRect((i % 4) * 2, ((i / 4) | 0) * 2, 2, 2); this.bayer.push(c); }
@@ -1566,9 +1566,9 @@ class Game {
     this.parts.draw(sc, camX, camY, true);
     // 5 foreground silhouettes
     const fgs = this.bgs[row < 40 ? 'D' : row < 84 ? 'C' : row < 118 ? 'B' : 'A'].fg; const fo = Math.round(camX * 1.35) % 512;
-    sc.globalAlpha = row < 40 ? 0.35 : 0.8; for (let x = -fo; x < VW; x += 512) sc.drawImage(fgs, x, 0);
+    sc.globalAlpha = row < 40 ? 0.2 : 0.45; for (let x = -fo; x < VW; x += 512) sc.drawImage(fgs, x, 0);
     const fgb = this.bgs[row < 40 ? 'D' : row < 84 ? 'C' : row < 118 ? 'B' : 'A'].fgb; const fo2 = (Math.round(camX * 1.6) % 512 + 512) % 512;
-    sc.globalAlpha = row < 40 ? 0.25 : 0.55; for (let x = -fo2; x < VW; x += 512) sc.drawImage(fgb, x, VH - 80 + Math.round(Math.sin(t * 0.3) * 0)); sc.globalAlpha = 1;
+    sc.globalAlpha = row < 40 ? 0.12 : 0.28; for (let x = -fo2; x < VW; x += 512) sc.drawImage(fgb, x, VH - 80 + Math.round(Math.sin(t * 0.3) * 0)); sc.globalAlpha = 1;
     // wet puddles
     if (this.level.puddles) for (const pd of this.level.puddles) { if (pd.x < camX - 20 || pd.x > camX + VW + 20 || pd.y < camY - 10 || pd.y > camY + VH + 10) continue; const x = Math.round(pd.x - camX), y = Math.round(pd.y - camY);
       sc.globalAlpha = 0.55; R(sc, x, y, pd.w, 1, '#1c2a4a'); sc.globalAlpha = 0.8; R(sc, x + 2, y, pd.w - 4, 1, mix('#6a8ad0', pd.c, 0.4)); const sx = x + 2 + ((t * 5 + pd.x) % (pd.w - 4)) | 0; R(sc, sx, y, 2, 1, '#e8f4ff'); sc.globalAlpha = 1; }
