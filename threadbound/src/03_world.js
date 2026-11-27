@@ -33,7 +33,7 @@ class World {
   }
   _mkChar(id) {
     const d = CHAR[id];
-    return { id, w: d.w, h: d.h, jumpV: d.jump, x: 0, y: 0, vx: 0, vy: 0, ground: false, gref: null, coyote: 0, buf: 0,
+    return { g: 1, onIce: false, id, w: d.w, h: d.h, jumpV: d.jump, x: 0, y: 0, vx: 0, vy: 0, ground: false, gref: null, coyote: 0, buf: 0,
       face: 1, anim: 'idle', animT: 0, landT: 0, dead: 0, shade: 0, abilCD: 0, interT: 0, dmgT: 0, celeb: 0, asleep: 0, wasGround: false,
       impact: 0, stepT: 0, hit: 0, cmd: null, pulling: 0 };
   }
@@ -44,16 +44,23 @@ class World {
     this.relics = mk('relic'); this.levers = mk('lever'); this.plates = mk('plate'); this.doors = mk('door');
     this.lifts = mk('lift'); this.lanterns = mk('lantern'); this.ghosts = mk('ghost'); this.gates = mk('gate');
     this.crumbles = mk('crumble'); this.exit = mk('exit')[0];
+    this.springs = mk('spring'); this.winds = mk('wind'); this.saws = mk('saw'); this.presses = mk('press'); this.sensors = mk('sensor'); this.gravs = mk('grav');
     this.shards.forEach((s) => { s.got = this.shardsGot.has(s.id); s.ph = Math.random() * 6; });
     this.relics.forEach((s) => { s.got = this.relicsGot.has(s.id); });
     this.levers.forEach((l, i) => { l.on = this.save.levers.includes(l.ch + ':' + l.x); l.anim = l.on ? 1 : 0; });
     this.lanterns.forEach((l) => { l.lit = this.save.lamps.includes(l.ch + ':' + l.id); l.glow = l.lit ? 1 : 0; });
     this.doors.forEach((d) => { d.open = 0; d.rx = d.x * TS; d.ry = d.y * TS; d.rw = d.w * TS; d.rh = d.h * TS; });
-    this.lifts.forEach((l) => { l.px = l.x * TS; l.py = l.y * TS; l.ox = l.px; l.oy = l.py; l.rw = l.w * TS; l.rh = 6; l.dx = 0; l.dy = 0; l.mv = 0; });
-    this.ghosts.forEach((g) => { g.vis = 0; g.rx = g.x * TS; g.ry = g.y * TS; g.rw = g.w * TS; });
+    this.lifts.forEach((l) => { l.px = l.x * TS; l.py = l.y * TS; l.ox = l.px; l.oy = l.py; l.rw = l.w * TS; l.rh = l.thick || 6; l.dx = 0; l.dy = 0; l.mv = 0; l.speed = l.speed || 46; if (l.auto) { l.goUp = true; l.wait = (l.phase || 0); l._arr = 1; } });
+    this.ghosts.forEach((g) => { g.vis = g.perm && (this.save.blooms || []).includes(g.x + ':' + g.y) ? 9999 : 0; g.grow = g.vis ? 1 : 0; g.rx = g.x * TS; g.ry = g.y * TS; g.rw = g.w * TS; });
+    this.springs.forEach((s) => { s.comp = 0; s.cool = 0; s.power = s.power || 400; s.w = s.w || 1; });
+    this.saws.forEach((s) => { s.r = s.r || 7; s.px = s.x * TS + 8; s.py = s.y * TS + 8; s.speed = s.speed || 50; s.phase = s.phase || 0; });
+    this.presses.forEach((p) => { p.rx = p.x * TS; p.ry0 = p.y * TS; p.rw = p.w * TS; p.rh = p.h * TS; p.drop = (p.drop || 3) * TS; p.period = p.period || 3; p.phase = p.phase || 0; p.ext = 0; p.warn = 0; p.dy = 0; });
+    this.sensors.forEach((s) => { s.rx = s.x * TS; s.ry = s.y * TS; s.rw = (s.w || 1) * TS; s.rh = (s.h || 1) * TS; s.on = false; s.glow = 0; });
+    this.gravs.forEach((g) => { g.rx = g.x * TS; g.ry = g.y * TS; g.rw = g.w * TS; g.rh = g.h * TS; });
     this.gates.forEach((g) => { g.rx = g.x * TS; g.ry = g.y * TS; g.rw = g.w * TS; g.rh = g.h * TS; });
     this.crumbles.forEach((c) => { c.rx = c.x * TS; c.ry = c.y * TS; c.rw = c.w * TS; c.st = 0; c.tm = 0; });
     this.plates.forEach((p) => { p.pressed = false; p.depth = 0; });
+    this.levers.forEach((l) => { l.timer = 0; if (l.mode === 'timed') { l.on = false; l.anim = 0; } });
     this.illus = []; // revealed illusion timers keyed per tile region
     this.illuVis = 0;
   }
@@ -68,7 +75,7 @@ class World {
     if (ty >= this.H) return T_AIR;
     return this.tiles[ty * this.W + tx];
   }
-  isSolidTile(t) { return t === T_ROCK || t === T_BRICK; }
+  isSolidTile(t) { return t === T_ROCK || t === T_BRICK || t === T_ICE; }
   channelOn(ch) { return !!this.ch[ch]; }
   emit(type, data) { this.events.push({ type, ...data }); }
 
@@ -95,7 +102,7 @@ class World {
     const out = [];
     for (const d of this.doors) if (!d.open || d.open < 0.99) out.push({ x: d.rx, y: d.ry, w: d.rw, h: d.rh, ref: d, door: true });
     for (const g of this.gates) if (!(c.id === 'umbra' && c.shade > 0) && !(g.ch && this.ch[g.ch])) out.push({ x: g.rx, y: g.ry, w: g.rw, h: g.rh, ref: g });
-    for (const l of this.lifts) out.push({ x: l.px, y: l.py, w: l.rw, h: l.rh, ref: l, lift: true });
+    for (const l of this.lifts) out.push({ x: l.px, y: l.py, w: l.rw, h: l.rh, ref: l, lift: true, oneway: !!l.oneway });
     for (const g of this.ghosts) if (g.vis > 0.35) out.push({ x: g.rx, y: g.ry, w: g.rw, h: 4, oneway: true, ref: g });
     for (const k of this.crumbles) if (k.st < 2) out.push({ x: k.rx, y: k.ry, w: k.rw, h: 5, oneway: true, ref: k });
     return out;
@@ -119,25 +126,33 @@ class World {
   }
   moveY(c, dy, rects) {
     if (!dy) return false;
+    const g = c.g || 1, toward = dy * g > 0;
     const prevBottom = c.y + c.h; c.y += dy; let hit = false, landed = false, ref = null;
     const x1 = Math.floor(c.x / TS), x2 = Math.floor((c.x + c.w - 0.001) / TS);
     const y1 = Math.floor(c.y / TS), y2 = Math.floor((c.y + c.h - 0.001) / TS);
     for (let ty = y1; ty <= y2; ty++) for (let tx = x1; tx <= x2; tx++) {
       const t = this.tileAt(tx, ty);
       if (this.isSolidTile(t)) {
-        if (dy > 0) { c.y = ty * TS - c.h; landed = true; } else c.y = (ty + 1) * TS;
-        hit = true;
-      } else if (t === T_PLAT && dy > 0 && prevBottom <= ty * TS + 0.01) { c.y = ty * TS - c.h; landed = true; hit = true; }
+        if (dy > 0) c.y = ty * TS - c.h; else c.y = (ty + 1) * TS;
+        if (toward) landed = true; hit = true;
+      } else if (t === T_PLAT && dy > 0 && g > 0 && prevBottom <= ty * TS + 0.01) { c.y = ty * TS - c.h; landed = true; hit = true; }
     }
     for (const r of rects) {
       if (!(c.x < r.x + r.w && c.x + c.w > r.x && c.y < r.y + r.h && c.y + c.h > r.y)) continue;
-      if (r.oneway) { if (dy > 0 && prevBottom <= r.y + 0.01) { c.y = r.y - c.h; landed = true; hit = true; ref = r.ref; } }
-      else { if (dy > 0) { c.y = r.y - c.h; landed = true; ref = r.ref; } else c.y = r.y + r.h; hit = true; }
+      if (r.oneway) { if (dy > 0 && g > 0 && prevBottom <= r.y + 0.01) { c.y = r.y - c.h; landed = true; hit = true; ref = r.ref; } }
+      else { if (dy > 0) c.y = r.y - c.h; else c.y = r.y + r.h; if (toward) { landed = true; ref = r.ref; } hit = true; }
     }
     if (hit) { if (landed) { c.ground = true; c.gref = ref; } c.vy = 0; }
     return hit;
   }
   groundCheck(c, rects) {
+    const g = c.g || 1;
+    if (g < 0) { // gravity pulls up: the "floor" is the ceiling above
+      const y = c.y - 0.6, x1 = Math.floor(c.x / TS), x2 = Math.floor((c.x + c.w - 0.001) / TS), ty = Math.floor(y / TS);
+      for (let tx = x1; tx <= x2; tx++) if (this.isSolidTile(this.tileAt(tx, ty))) return { ok: true, ref: null };
+      for (const r of rects) if (!r.oneway && c.x < r.x + r.w && c.x + c.w > r.x && y < r.y + r.h && y > r.y) return { ok: true, ref: r.ref };
+      return { ok: false };
+    }
     // is there something solid 1px below?
     const y = c.y + c.h + 0.6;
     const x1 = Math.floor(c.x / TS), x2 = Math.floor((c.x + c.w - 0.001) / TS), ty = Math.floor(y / TS);
@@ -163,7 +178,7 @@ class World {
   // ───────── partner AI ─────────
   aiCmd(c, o) {
     const cmd = { mx: 0, jump: false, jumpHeld: false, interact: false };
-    if (!this.follow || c.dead || c.asleep > 0) return cmd;
+    if (!this.follow || c.dead || c.asleep > 0 || (c.g || 1) < 0) return cmd;
     const dx = this.cx(o) - this.cx(c), dy = this.cy(o) - this.cy(c);
     const dir = sgn(dx);
     const taut = Math.hypot(dx, dy) > this.L - 3;
@@ -243,12 +258,13 @@ class World {
       if (this.script && this.script[c.id]) cmd = Object.assign({ mx: 0, jump: false, jumpHeld: false }, this.script[c.id]);
       c.cmd = cmd;
     }
+    for (const c of this.chars) { let gz = 1; for (const z of this.gravs) if (this.cx(c) > z.rx && this.cx(c) < z.rx + z.rw && this.cy(c) > z.ry && this.cy(c) < z.ry + z.rh) gz = z.dir || -1; if (gz !== c.g) { c.g = gz; c.ground = false; c.vy *= 0.3; this.emit('gravflip', { c: c.id, x: this.cx(c), y: this.cy(c) }); } }
     this.reeling = false;
     // interact / reel / ability for active
     if (!this.won) {
       let near = null;
       for (const l of this.levers) if (Math.abs(this.cx(a) - (l.x * TS + 8)) < 14 && Math.abs(this.cy(a) - (l.y * TS + 8)) < 14) near = l;
-      if (inp.interactPressed && near && !near.on) { near.on = true; a.interT = 0.35; this.emit('lever', { x: near.x * TS, y: near.y * TS, ch: near.ch }); this._lanternSave(); }
+      if (inp.interactPressed && near && !near.on) { near.on = true; if (near.mode === 'timed') near.timer = near.time || 6; a.interT = 0.35; this.emit('lever', { x: near.x * TS, y: near.y * TS, ch: near.ch }); this._lanternSave(); }
       else if (inp.interactHeld && !near) this.reeling = true;
       if (inp.abilityPressed) this.useAbility(a);
     }
@@ -277,7 +293,7 @@ class World {
       const r = 78, px = this.cx(c), py = this.cy(c);
       this.pulses.push({ x: px, y: py, r: 0, max: r, t: 0, kind: 'sol' });
       this.emit('pulse', { x: px, y: py });
-      for (const g of this.ghosts) if (Math.hypot(g.rx + g.rw / 2 - px, g.ry - py) < r + g.rw / 2) g.vis = 9;
+      for (const g of this.ghosts) if (Math.hypot(g.rx + g.rw / 2 - px, g.ry - py) < r + g.rw / 2) { g.vis = g.perm ? 9999 : 9; if (g.perm) { this.save.blooms = this.save.blooms || []; const k = g.x + ':' + g.y; if (!this.save.blooms.includes(k)) this.save.blooms.push(k); } }
       for (const l of this.lanterns) if (!l.lit && Math.hypot(l.x * TS + 8 - px, l.y * TS + 8 - py) < r) { l.lit = true; this.emit('lantern', { x: l.x * TS + 8, y: l.y * TS + 8 }); this._lanternSave(); }
       this.illuVis = Math.max(this.illuVis, 0); this.illuPulse = { x: px, y: py, r, t: 4 };
     } else {
@@ -289,10 +305,10 @@ class World {
   }
   _lanternSave() {
     this.save.lamps = this.lanterns.filter((l) => l.lit).map((l) => l.ch + ':' + l.id);
-    this.save.levers = this.levers.filter((l) => l.on).map((l) => l.ch + ':' + l.x);
+    this.save.levers = this.levers.filter((l) => l.on && l.mode !== 'timed').map((l) => l.ch + ':' + l.x);
   }
   _updateDyn(dt) {
-    for (const g of this.ghosts) g.vis = Math.max(0, g.vis - dt);
+    for (const g of this.ghosts) { g.vis = g.perm ? g.vis : Math.max(0, g.vis - dt); g.grow = g.perm ? clamp((g.grow || 0) + (g.vis > 0 ? dt * 1.6 : -9), 0, 1) : g.grow; }
     if (this.illuPulse) { this.illuPulse.t -= dt; if (this.illuPulse.t <= 0) this.illuPulse = null; }
     for (const p of this.pulses) { p.t += dt; p.r = p.max * Math.min(1, p.t / 0.45); }
     this.pulses = this.pulses.filter((p) => p.t < 0.9);
@@ -312,18 +328,18 @@ class World {
     }
     // lifts: once powered they shuttle between both ends (wait at each), so nobody gets stranded
     for (const l of this.lifts) {
-      const on = this.ch[l.ch];
+      const on = l.auto ? true : this.ch[l.ch];
       if (l.goUp === undefined) { l.goUp = true; l.wait = 0; }
       if (!on) l.goUp = false;
-      if (on && !l._wasOn) { l.goUp = true; l.wait = 0; l._arr = 0; }
+      if (!l.auto && on && !l._wasOn) { l.goUp = true; l.wait = 0; l._arr = 0; }
       l._wasOn = !!on;
-      const atTop = Math.abs(l.py - l.y2 * TS) < 0.5, atBot = Math.abs(l.py - l.oy) < 0.5;
+      const atTop = Math.hypot(l.px - l.x2 * TS, l.py - l.y2 * TS) < 0.5, atBot = Math.hypot(l.px - l.ox, l.py - l.oy) < 0.5;
       if (on) {
-        if ((l.goUp && atTop) || (!l.goUp && atBot)) { if (l.wait <= 0 && !l._arr) { l.wait = 2.6; l._arr = 1; } l.wait -= dt; if (l.wait <= 0) { l.goUp = !l.goUp; l._arr = 0; } }
+        if ((l.goUp && atTop) || (!l.goUp && atBot)) { if (l.wait <= 0 && !l._arr) { l.wait = l.pause != null ? l.pause : 2.6; l._arr = 1; } l.wait -= dt; if (l.wait <= 0) { l.goUp = !l.goUp; l._arr = 0; } }
       }
       const tx = l.goUp ? l.x2 * TS : l.ox, ty = l.goUp ? l.y2 * TS : l.oy;
       const dx = tx - l.px, dy = ty - l.py, d = Math.hypot(dx, dy);
-      const sp = 46 * dt;
+      const sp = l.speed * dt;
       let mx = 0, my = 0;
       if (d > 0.01) { const k = Math.min(1, sp / d); mx = dx * k; my = dy * k; }
       if (my > 0) for (const c of this.chars) if (c.gref !== l && this.overlapsRect(c, l.px, l.py + my, l.rw, l.rh + 2)) { mx = 0; my = 0; }
@@ -347,34 +363,40 @@ class World {
     if (c.asleep > 0) { c.asleep -= dt; c.vx = 0; c.cmd = null; }
     const awake = c.asleep <= 0;
     const mx = awake ? cmd.mx : 0;
-    const onG = c.ground;
+    const onG = c.ground; const gd = c.g || 1;
     // horizontal
-    const tv = mx * PH.RUN * (c.shade > 0 ? 1.1 : 1);
-    const acc = Math.abs(mx) > 0.05 ? (onG ? PH.ACC_G : PH.ACC_A) : (onG ? PH.DEC_G : PH.DEC_A);
+    let wfx = 0; for (const w of this.winds) if (c.x + c.w > w.x * TS && c.x < (w.x + w.w) * TS && c.y + c.h > w.y * TS && c.y < (w.y + w.h) * TS) wfx += (w.fx || 0);
+    const tv = mx * PH.RUN * (c.shade > 0 ? 1.1 : 1) + (onG ? wfx * 0.25 : 0);
+    const ice = onG && c.onIce;
+    const acc = Math.abs(mx) > 0.05 ? (onG ? PH.ACC_G * (ice ? 0.2 : 1) : PH.ACC_A) : (onG ? PH.DEC_G * (ice ? 0.07 : 1) : PH.DEC_A);
     if (c.vx < tv) c.vx = Math.min(tv, c.vx + acc * dt); else if (c.vx > tv) c.vx = Math.max(tv, c.vx - acc * dt);
     if (Math.abs(mx) > 0.1) c.face = sgn(mx);
     // jump
     c.coyote = onG ? PH.COYOTE : Math.max(0, c.coyote - dt);
     c.buf = awake && cmd.jump ? PH.BUF : Math.max(0, c.buf - dt);
     if (c.buf > 0 && c.coyote > 0) {
-      c.vy = -c.jumpV; c.buf = 0; c.coyote = 0; c.ground = false; c.gref = null;
+      c.vy = -c.jumpV * gd; c.buf = 0; c.coyote = 0; c.ground = false; c.gref = null;
       this.emit('jump', { c: c.id, x: c.x, y: c.y });
     }
     // gravity
-    const g = c.vy > 0 ? PH.GRAV_FALL : PH.GRAV;
-    c.vy += g * dt;
-    if (c.vy < -90 && !(awake && cmd.jumpHeld)) c.vy += PH.CUT * dt;
-    if (c.vy > PH.MAXFALL) c.vy = PH.MAXFALL;
+    const g = c.vy * gd > 0 ? PH.GRAV_FALL : PH.GRAV;
+    c.vy += g * dt * gd;
+    c.springT = Math.max(0, (c.springT || 0) - dt);
+    if (c.vy * gd < -90 && !(awake && cmd.jumpHeld) && !(c.springT > 0)) c.vy += PH.CUT * dt * gd;
+    if (c.vy * gd > PH.MAXFALL) c.vy = PH.MAXFALL * gd;
+    // wind zones push (less on the ground)
+    for (const w of this.winds) if (c.x + c.w > w.x * TS && c.x < (w.x + w.w) * TS && c.y + c.h > w.y * TS && c.y < (w.y + w.h) * TS) { if (!c.ground) c.vx += (w.fx || 0) * dt; c.vy += (w.fy || 0) * dt; }
     // move (sub-steps to avoid tunnelling)
-    c.wasGround = onG; const preVy = c.vy;
+    c.wasGround = onG; const preVy = c.vy * gd;
     c.ground = false; c.gref = null;
     const n = Math.ceil(Math.max(Math.abs(c.vx), Math.abs(c.vy)) * dt / 4) || 1;
     for (let i = 0; i < n; i++) {
       this.moveX(c, c.vx * dt / n, rects);
       this.moveY(c, c.vy * dt / n, rects);
     }
-    if (!c.ground) { const gc = this.groundCheck(c, rects); if (gc.ok && c.vy >= 0) { c.ground = true; c.gref = gc.ref; } }
+    if (!c.ground) { const gc = this.groundCheck(c, rects); if (gc.ok && c.vy * gd >= 0) { c.ground = true; c.gref = gc.ref; } }
     else c.vy = 0;
+    c.onIce = c.ground && this.tileAt(Math.floor((c.x + c.w / 2) / TS), Math.floor((gd > 0 ? c.y + c.h + 1 : c.y - 1) / TS)) === T_ICE;
     if (c.ground && !c.wasGround) { c.impact = clamp(preVy / 300, 0, 1.2); c.landT = 0.14; if (preVy > 60) this.emit('land', { c: c.id, v: c.impact, x: c.x, y: c.y }); }
     c.landT = Math.max(0, c.landT - dt);
     // footsteps
@@ -469,7 +491,8 @@ class World {
       if (on !== pl.pressed) { pl.pressed = on; this.emit('plate', { on, x: pl.x * TS, y: pl.y * TS }); }
       pl.depth += ((on ? 1 : 0) - pl.depth) * Math.min(1, dt * 14);
     }
-    for (const l of this.levers) l.anim += ((l.on ? 1 : 0) - l.anim) * Math.min(1, dt * 10);
+    for (const l of this.levers) { if (l.mode === 'timed' && l.on) { l.timer -= dt; if (l.timer <= 0) { l.on = false; this.emit('lever', { x: l.x * TS, y: l.y * TS, ch: l.ch, off: true }); } } l.anim += ((l.on ? 1 : 0) - l.anim) * Math.min(1, dt * 10); }
+    this._hazards(dt);
     for (const l of this.lanterns) l.glow += ((l.lit ? 1 : 0) - l.glow) * Math.min(1, dt * 4);
     // exit
     if (this.exit && !this.won) {
@@ -480,11 +503,38 @@ class World {
   _channels() {
     const ch = {};
     for (const l of this.levers) if (l.on) ch[l.ch] = true;
-    for (const p of this.plates) if (p.pressed) ch[p.ch] = true;
+    const pg = {}; for (const p of this.plates) (pg[p.ch] = pg[p.ch] || []).push(p);
+    for (const k in pg) { const all = pg[k].some((p) => p.all); if (all ? pg[k].every((p) => p.pressed) : pg[k].some((p) => p.pressed)) ch[k] = true; }
+    for (const s of this.sensors) if (s.on) ch[s.ch] = true;
     const groups = {};
     for (const l of this.lanterns) { (groups[l.ch] = groups[l.ch] || []).push(l); }
     for (const k in groups) if (groups[k].every((l) => l.lit)) ch[k] = true;
     this.ch = ch;
+  }
+  // springs, saws, presses, thread sensors
+  _hazards(dt) {
+    const t = this.t;
+    for (const s of this.springs) { s.comp = Math.max(0, s.comp - dt * 5); s.cool = Math.max(0, s.cool - dt);
+      if (s.cool > 0) continue;
+      for (const c of this.chars) { if (c.dead) continue; const g = c.g || 1;
+        if (c.x + c.w > s.x * TS + 1 && c.x < (s.x + s.w) * TS - 1 && c.y + c.h > s.y * TS + 6 && c.y + c.h < s.y * TS + 19 && c.vy * g >= -20) { c.vy = -s.power * g * (c.cmd && c.cmd.jumpHeld ? 1.08 : 1); c.ground = false; c.gref = null; c.springT = 0.9; s.comp = 1; s.cool = 0.25; this.emit('spring', { x: s.x * TS + 8, y: s.y * TS + 8 }); } } }
+    for (const s of this.saws) { // ping-pong between (x,y) and (x2,y2)
+      const x2 = (s.x2 !== undefined ? s.x2 : s.x), y2 = (s.y2 !== undefined ? s.y2 : s.y); const dist = Math.hypot((x2 - s.x) * TS, (y2 - s.y) * TS) || 1; const u = ((t * s.speed / dist + s.phase) % 2 + 2) % 2; const k = u < 1 ? u : 2 - u; const e = k * k * (3 - 2 * k);
+      s.px = (s.x + (x2 - s.x) * e) * TS + 8; s.py = (s.y + (y2 - s.y) * e) * TS + 8;
+      for (const c of this.chars) if (!c.dead && Math.hypot(this.cx(c) - s.px, this.cy(c) - s.py) < s.r + 3.5) { this.kill(c); return; } }
+    for (const p of this.presses) { const ph = (((t / p.period) + p.phase) % 1 + 1) % 1; let e = 0; p.warn = 0;
+      if (ph < 0.5) e = 0; else if (ph < 0.58) { e = (ph - 0.5) / 0.08; } else if (ph < 0.78) e = 1; else e = 1 - (ph - 0.78) / 0.22;
+      if (ph > 0.38 && ph < 0.5) p.warn = (ph - 0.38) / 0.12; const prev = p.ext; p.ext = e; p.dy = e * p.drop;
+      if (prev < 0.3 && e >= 0.3) this.emit('press', { x: p.rx + p.rw / 2, y: p.ry0 + p.rh });
+      if (e > 0.25) for (const c of this.chars) if (!c.dead && this.overlapsRect(c, p.rx + 1, p.ry0 + p.dy, p.rw - 2, p.rh)) { this.kill(c); return; } }
+    // thread sensors: lit while the thread passes through them
+    const A = this.sol, B = this.umbra, ax = this.cx(A), ay = A.y + 4, bx = this.cx(B), by = B.y + 4;
+    for (const s of this.sensors) { const hit = this._segRect(ax, ay, bx, by, s.rx, s.ry, s.rx + s.rw, s.ry + s.rh); const was = s.on; s.on = s.latch ? (s.on || hit) : hit; s.glow += ((s.on ? 1 : 0) - s.glow) * Math.min(1, dt * 6); if (s.on && !was) this.emit('sensor', { x: s.rx + s.rw / 2, y: s.ry + s.rh / 2 }); }
+  }
+  _segRect(x0, y0, x1, y1, rx0, ry0, rx1, ry1) { // Liang–Barsky
+    let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0; const p = [-dx, dx, -dy, dy], q = [x0 - rx0, rx1 - x0, y0 - ry0, ry1 - y0];
+    for (let i = 0; i < 4; i++) { if (p[i] === 0) { if (q[i] < 0) return false; } else { const r = q[i] / p[i]; if (p[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; } } }
+    return true;
   }
   _onSpikes(c) {
     const x1 = Math.floor((c.x + 1) / TS), x2 = Math.floor((c.x + c.w - 1) / TS), y1 = Math.floor(c.y / TS), y2 = Math.floor((c.y + c.h + 2) / TS);

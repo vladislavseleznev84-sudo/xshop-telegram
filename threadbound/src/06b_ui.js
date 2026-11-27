@@ -60,7 +60,7 @@ Object.assign(Game.prototype, {
     if (this.state === 'win') { for (const sb of this.subs) { const a = clamp(Math.min(sb.t / 0.6, (sb.dur - sb.t) / 0.8), 0, 1); h.globalAlpha = a; this.T(sb.text, W / 2, H * 0.3, 20 * u, '#fff2d6', 'center', 600); h.globalAlpha = 1; } for (const b of this.bubbles) this.drawBubble(h, b, u); return; }
     if (this.state !== 'edit') {
       // altitude pill
-      const row = w.cy(w.a) / TS, m = Math.max(0, Math.round((START_ROW - row) * M_PER_TILE));
+      const row = w.cy(w.a) / TS, m = Math.max(0, Math.round(((this.level.startRow || START_ROW) - row) * M_PER_TILE));
       const sl = (this.safe && this.safe.l) || 0; h.save(); h.translate(sl, 0);
       rr(h, 14, 12, 118 * u, 34 * u, 12 * u); h.fillStyle = 'rgba(30,20,70,0.62)'; h.fill(); h.lineWidth = 2; h.strokeStyle = 'rgba(150,130,255,0.55)'; h.stroke();
       h.fillStyle = '#c7b6ff'; h.beginPath(); h.moveTo(26, 38 * u); h.lineTo(36, 20 * u); h.lineTo(46, 38 * u); h.closePath(); h.fill(); h.fillStyle = '#fff'; h.beginPath(); h.moveTo(33, 25 * u); h.lineTo(36, 20 * u); h.lineTo(39, 25 * u); h.closePath(); h.fill();
@@ -207,12 +207,14 @@ Object.assign(Game.prototype, {
   drawWin2(h, W, H) {
     const u = clamp(H / 390, 0.75, 1.25); h.fillStyle = 'rgba(8,3,18,0.8)'; h.fillRect(0, 0, W, H); const s = this.stats || {};
     const pw = Math.min(W - 30, 520), ph = Math.min(H - 20, 340 * u), px = (W - pw) / 2, py = (H - ph) / 2; this.panel(px, py, pw, ph, '');
-    this.T('ГЛАВА I ПРОЙДЕНА', W / 2, py + 34 * u, 13, '#9f8ad8', 'center', 800); this.T('Забытая шахта', W / 2, py + 64 * u, 28 * u, '#ffe3a6', 'center', 800);
+    const roman = ['', 'I', 'II', 'III', 'IV', 'V'][s.chapter || 1];
+    this.T(`ГЛАВА ${roman} ПРОЙДЕНА`, W / 2, py + 34 * u, 13, '#9f8ad8', 'center', 800); this.T(s.name || '', W / 2, py + 64 * u, 28 * u, '#ffe3a6', 'center', 800);
     const mm = Math.floor((s.time || 0) / 60), ss = Math.floor((s.time || 0) % 60);
     const rows = [['Осколки света', `${s.shards}/${s.shardsMax}`], ['Воспоминания', `${s.relics}/${s.relicsMax}`], ['Падения', `${s.deaths}`], ['Время', `${mm}:${String(ss).padStart(2, '0')}`]];
     rows.forEach((r, i) => { const y = py + 108 * u + i * 30 * u; this.T(r[0], px + 50, y, 16 * u, '#e8d8ff', 'left', 500); this.T(r[1], px + pw - 50, y, 18 * u, '#ffd98a', 'right', 800); });
-    this.T('Дальше: Лес, который помнит — скоро', W / 2, py + ph - 88 * u, 14 * u, '#c8b8ff', 'center', 500);
-    this.btn('Играть снова', px + 30, py + ph - 56 * u, (pw - 70) / 2, 40 * u, () => this.beginNew(), { size: 16 });
+    const nx = LEVELS[(s.chapter || 1)] ? (STORY_DATA.chapters[(s.chapter || 1)] || {}).name : null;
+    if (nx) this.T('Дальше: ' + nx, W / 2, py + ph - 88 * u, 14 * u, '#c8b8ff', 'center', 500); else this.T('Остался последний выбор', W / 2, py + ph - 88 * u, 14 * u, '#c8b8ff', 'center', 500);
+    this.btn(nx ? 'Дальше' : 'Финал', px + 30, py + ph - 56 * u, (pw - 70) / 2, 40 * u, () => (nx ? this.nextChapter() : this.finishGame()), { size: 17, stroke: '#ffe9a0' });
     this.btn('В меню', px + pw / 2 + 5, py + ph - 56 * u, (pw - 70) / 2, 40 * u, () => this.toMenu(), { size: 16 });
   },
 });

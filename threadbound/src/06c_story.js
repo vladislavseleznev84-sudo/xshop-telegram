@@ -53,6 +53,8 @@ const STORY_DATA = {
   },
 };
 
+// Chapters register extra memory vignettes here: MEMORY_SCENES.key = (c, t, h) => {...} drawn on a 192x108 canvas (h = {P(x,y,w,h,col), circ(cx,cy,r,col), glow(x,y,r,col,a), cre(id,x,y,face,armAnim), ground()})
+const MEMORY_SCENES = {};
 const COND = {
   haulDone(s, w) { return s.g._haul > 40 && !w.reeling && w.umbra.ground && w.sol.ground && Math.abs(w.cx(w.sol) - w.cx(w.umbra)) < 40; },
   lamps6(s, w) { return w.lanterns.filter((l) => l.ch === 'lamps6').every((l) => l.lit); },
@@ -65,11 +67,12 @@ class Story {
   constructor(g) { this.g = g; this.cards = []; this.seq = null; this.pending = []; this.boost = { v: 0, t: 0, d: 1 }; this.ov = null; this.hug = null; this.done = new Set(); }
   get flags() { return this.g.storyFlags; }
   reset(world) { this.w = world; this.cards = []; this.seq = null; this.pending = []; this.hug = null; this.ov = null; this.boost = { v: 0, t: 0, d: 1 }; this.done = new Set(Object.keys(this.flags.beats || {})); this.w.script = null; }
-  begin(intro) { this.flags.beats = this.flags.beats || {}; if (intro) { this.done.delete('intro'); this.start('intro'); } }
+  begin(intro) { this.flags.beats = this.flags.beats || {}; const id = (this.g.chapter || 1) === 1 ? 'intro' : 'intro' + this.g.chapter; if (intro) { this.done.delete(id); this.start(id); } }
   beat(id) { for (const c of STORY_DATA.chapters) if (c.beats) { const b = c.beats.find((x) => x.id === id); if (b) return b; } return null; }
+  curBeats() { const c = STORY_DATA.chapters[(this.g.chapter || 1) - 1]; return (c && c.beats) || []; }
   start(id) { const b = this.beat(id); if (!b || this.done.has(id)) return; this.done.add(id); this.flags.beats = this.flags.beats || {}; this.flags.beats[id] = 1; this.pending.push({ steps: b.steps, i: 0, wait: 0, id }); }
   onEvent(e) {
-    for (const c of STORY_DATA.chapters) if (c.beats) for (const b of c.beats) {
+    for (const b of this.curBeats()) {
       if (this.done.has(b.id) || !b.on || !b.on.type || b.on.type !== e.type) continue;
       if (b.on.id !== undefined && b.on.id !== e.id) continue; if (b.on.ch && b.on.ch !== e.ch) continue;
       this.start(b.id);
@@ -78,9 +81,9 @@ class Story {
     if (e.type === 'shard' && this.w && Math.random() < 0.6) { const o = this.w.p; o.emoteKind = 'joy'; o.emoteT = 0.6; }
   }
   collectMemory(e) {
-    const ch = STORY_DATA.chapters[0]; const mid = ch.relics && ch.relics[e.id]; if (!mid) return;
+    const ch = STORY_DATA.chapters[(this.g.chapter || 1) - 1]; const mid = ch.relics && ch.relics[e.id]; if (!mid) return;
     this.flags.mem = this.flags.mem || {}; if (this.flags.mem[mid]) return; this.flags.mem[mid] = 1;
-    const after = { m1: [{ a: 'emote', who: 'both', kind: 'look', dur: 1.4 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }],
+    const after = (ch.after && ch.after[mid]) || { m1: [{ a: 'emote', who: 'both', kind: 'look', dur: 1.4 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }],
       m2: [{ a: 'emote', who: 'umbra', kind: 'worry', dur: 1.4 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.4 }, { a: 'wait', dur: 0.6 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }],
       m3: [{ a: 'hug', dur: 1.8 }, { a: 'sub', text: 'Может, это были мы?', dur: 3 }] }[mid] || [];
     this.pending.unshift({ steps: [{ a: 'wait', dur: 0.6 }, { a: 'memory', id: mid }, { a: 'wait', dur: 0.4 }].concat(after), i: 0, wait: 0, id: 'mem_' + mid });
@@ -88,7 +91,7 @@ class Story {
   update(dt) {
     const w = this.w, g = this.g; if (!w) return;
     // fire condition & zone beats
-    for (const c of STORY_DATA.chapters) if (c.beats) for (const b of c.beats) {
+    for (const b of this.curBeats()) {
       if (this.done.has(b.id) || !b.on) continue;
       if (b.on.cond && COND[b.on.cond] && COND[b.on.cond](this, w)) this.start(b.id);
       if (b.on.zone) { const z = b.on.zone, tx = w.cx(w.a) / TS, ty = w.cy(w.a) / TS; if (tx >= z[0] && tx <= z[2] + 1 && ty >= z[1] && ty <= z[3] + 1) this.start(b.id); }
@@ -223,6 +226,7 @@ class Story {
     const glow = (x, y, r, col, a) => { const gr = c.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); c.globalAlpha = a; c.fillStyle = gr; c.fillRect(x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; };
     const cre = (id, x, y, face, anim) => drawCreature(c, id, x, y, face, { sx: 1, sy: 1, foot: [0, 0, 0, 0], eyes: 'open', armL: anim || -1, armR: anim || -1 }, t);
     const ground = () => { P(0, 92, 192, 16, '#120818'); P(0, 92, 192, 1, '#3a2450'); };
+    if (MEMORY_SCENES[key]) { MEMORY_SCENES[key](c, t, { P, circ, glow, cre, ground }); return; }
     if (key === 'heart') {
       ground(); const r = 13 + Math.sin(t * 2) * 1.2; glow(96, 50, 60, '#ffb347', 0.8); circ(96, 50, r + 2, '#ffb347'); circ(96, 50, r, '#ffe9a0'); circ(96, 50, r - 5, '#fffbe8');
       cre('umbra', 52, 92, 1, 0.9); cre('sol', 140, 92, -1, 0.9); for (let i = 0; i < 12; i++) P(96 + Math.sin(t + i * 2) * 30, 50 - ((t * 14 + i * 9) % 50), 1, 1, '#ffe9a0');

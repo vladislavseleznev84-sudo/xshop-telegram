@@ -5,11 +5,26 @@ const ZONES = {
   C: { void: '#100a1d', dark: '#1a1230', rock: '#3d2c62', rim: '#c093ee', rimD: '#6e4fa8', accent: '#c59bff', amb: '#4d476e', haze: '#3a2a66' },
   D: { void: '#2b2050', dark: '#2d2152', rock: '#5c4796', rim: '#ffbfe6', rimD: '#9e70cc', accent: '#ffd9f2', amb: '#8d7dac', haze: '#a65a9e' },
 };
-// keyframes: row → zone (interpolated)
-const ZONE_KEYS = [[160, 'A'], [120, 'A'], [104, 'B'], [84, 'B'], [66, 'C'], [48, 'C'], [34, 'D'], [0, 'D']];
+// Per-level colour sets. keys: [row, zoneKey] keyframes (bottom→top), interpolated. Chapter files register their own sets/themes.
+const ZONE_SETS = { cave: { keys: [[160, 'A'], [120, 'A'], [104, 'B'], [84, 'B'], [66, 'C'], [48, 'C'], [34, 'D'], [0, 'D']], style: { A: 'mine', B: 'mine', C: 'crystal', D: 'light' } } };
+const BG_THEMES = {}, PROP_STYLES = {}, TILE_TEX = {}, SKINS = {
+  // plank / door / lift colours: [outline, highlight, body, shade, support]
+  cave: { plank: ['#2a140e', '#e7a35a', '#9a5a2e', '#5a2e1a', '#4a2614'], door: ['#1a0c12', '#4a3030', '#7a5a50', '#2a1818'], lift: ['#2a140e', '#e7a35a', '#8a5a30', '#4a2a18'], glyph: '#ff6a5a' },
+};
+let ZONE_KEYS = ZONE_SETS.cave.keys, ZONE_STYLE = ZONE_SETS.cave.style, CUR_SKIN = 'cave';
 const zoneCache = {};
+function setZoneSet(name, skin) { const z = ZONE_SETS[name] || ZONE_SETS.cave; ZONE_KEYS = z.keys; ZONE_STYLE = z.style; CUR_SKIN = skin || name || 'cave'; if (!SKINS[CUR_SKIN]) CUR_SKIN = 'cave'; for (const k in zoneCache) delete zoneCache[k]; }
+function skin() { return SKINS[CUR_SKIN] || SKINS.cave; }
+function zoneBlendAt(row) { // → {a, b, t} neighbouring zone keys and blend 0..1
+  row = Math.max(0, row); let a = ZONE_KEYS[0], b = ZONE_KEYS[0];
+  for (let i = 0; i < ZONE_KEYS.length - 1; i++) { if (row <= ZONE_KEYS[i][0] && row >= ZONE_KEYS[i + 1][0]) { a = ZONE_KEYS[i]; b = ZONE_KEYS[i + 1]; break; } }
+  if (row > ZONE_KEYS[0][0]) a = b = ZONE_KEYS[0]; if (row < ZONE_KEYS[ZONE_KEYS.length - 1][0]) a = b = ZONE_KEYS[ZONE_KEYS.length - 1];
+  return { a: a[1], b: b[1], t: a[0] === b[0] ? 0 : smooth((a[0] - row) / (a[0] - b[0])) };
+}
+function zoneKeyAt(row) { const z = zoneBlendAt(row); return z.t < 0.5 ? z.a : z.b; }
+function styleAt(row) { return ZONE_STYLE[zoneKeyAt(row)] || 'mine'; }
 function zoneAt(row) {
-  row = Math.max(0, Math.min(160, Math.round(row)));
+  row = Math.max(0, Math.min(400, Math.round(row)));
   if (zoneCache[row]) return zoneCache[row];
   let a = ZONE_KEYS[0], b = ZONE_KEYS[0];
   for (let i = 0; i < ZONE_KEYS.length - 1; i++) { if (row <= ZONE_KEYS[i][0] && row >= ZONE_KEYS[i + 1][0]) { a = ZONE_KEYS[i]; b = ZONE_KEYS[i + 1]; break; } }
@@ -22,13 +37,15 @@ function zoneAt(row) {
 function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function R(ctx, x, y, w, h, col) { ctx.fillStyle = col; ctx.fillRect(Math.round(x), Math.round(y), w, h); }
 
+function buildZoneOnly(lv) { setZoneSet(lv.zoneSet, lv.skin); }
 // ───────── tile layer (whole world, pre-rendered once) ─────────
 function buildTileLayer(lv) {
   const W = lv.W, H = lv.H, tiles = lv.tiles, PW = W * TS, PH_ = H * TS;
   const cv = mkCanvas(PW, PH_), ctx = cv.getContext('2d');
   const img = ctx.createImageData(PW, PH_); const d = img.data;
   const T = (x, y) => (x < 0 || x >= W ? 1 : y < 0 ? 1 : y >= H ? 0 : tiles[y * W + x]);
-  const vis = (t) => (t === T_ROCK || t === T_BRICK || t === T_ILLU); // solid-looking
+  setZoneSet(lv.zoneSet, lv.skin);
+  const vis = (t) => (t === T_ROCK || t === T_BRICK || t === T_ILLU || t === T_ICE); // solid-looking
   const open = (x, y) => !vis(T(x, y));
   // distance-to-open in tiles
   const dist = new Uint8Array(W * H).fill(9);
@@ -60,7 +77,10 @@ function buildTileLayer(lv) {
         const n1 = hash2(X, Y, 3), n2 = hash2(X >> 2, Y >> 2, 7), n3 = hash2(X >> 3, Y >> 3, 11);
         const nv = (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.22 + (n3 - 0.5) * 0.16;
         let col;
-        if (t === T_BRICK) {
+        if (t === T_ICE) {
+          const kk = clamp(depth / 14, 0, 1); col = e < 1 ? (top ? [250, 254, 255] : [205, 238, 255]) : e < 2 ? [176, 220, 252] : mix2([146, 204, 246], [64, 110, 186], kk);
+          if (((X + Y * 2) % 23) < 2 && depth > 2) col = mix2(col, [255, 255, 255], 0.4); if (((X * 3 - Y) % 37) < 1 && depth > 3) col = mix2(col, [255, 255, 255], 0.25);
+        } else if (t === T_BRICK) {
           const row = Math.floor(py / 4), off = row % 2 ? 4 : 0; const bx = (px + off) % 8; const mortar = py % 4 === 0 || bx === 0;
           const base = mortar ? z.dark : mix2(z.rock, z.rim, 0.22 + nv * 0.5);
           col = mortar ? base : base;
@@ -77,6 +97,7 @@ function buildTileLayer(lv) {
           else if (sv > 0.66 && depth > 6) col = mix2(col, z.rimD, 0.12);
           if (depth > 8 && hash2(X, Y, 77) < 0.0016) col = mix2(z.accent, [255, 255, 255], 0.5);
         }
+        { const th = TILE_TEX[ZONE_STYLE[zoneKeyAt(ty)]]; if (th && t !== T_ICE) col = th(col, X, Y, depth, e, top, z, nv, t) || col; }
         // texture
         const tv = 1 + nv * (t === T_BRICK ? 0.5 : 1);
         put(X, Y, [clamp(col[0] * tv, 0, 255), clamp(col[1] * tv, 0, 255), clamp(col[2] * tv, 0, 255)]);
@@ -105,9 +126,10 @@ function buildTileLayer(lv) {
       }
       if (t === T_PLAT) {
         const x = tx * TS, y = ty * TS;
-        R(ctx, x, y, 16, 4, '#2a140e'); R(ctx, x, y, 16, 1, '#e7a35a'); R(ctx, x, y + 1, 16, 2, '#9a5a2e'); R(ctx, x, y + 3, 16, 1, '#5a2e1a');
-        R(ctx, x + 5, y + 1, 1, 2, '#6b3a1e'); R(ctx, x + 11, y + 1, 1, 2, '#6b3a1e'); R(ctx, x + 2, y + 1, 1, 1, '#d9d2c4'); R(ctx, x + 13, y + 1, 1, 1, '#d9d2c4');
-        if (T(tx - 1, ty) !== T_PLAT) R(ctx, x, y + 4, 2, 3, '#4a2614'); if (T(tx + 1, ty) !== T_PLAT) R(ctx, x + 14, y + 4, 2, 3, '#4a2614');
+        const pk = skin().plank;
+        R(ctx, x, y, 16, 4, pk[0]); R(ctx, x, y, 16, 1, pk[1]); R(ctx, x, y + 1, 16, 2, pk[2]); R(ctx, x, y + 3, 16, 1, pk[3]);
+        R(ctx, x + 5, y + 1, 1, 2, mix(pk[2], pk[0], 0.4)); R(ctx, x + 11, y + 1, 1, 2, mix(pk[2], pk[0], 0.4)); R(ctx, x + 2, y + 1, 1, 1, '#d9d2c4'); R(ctx, x + 13, y + 1, 1, 1, '#d9d2c4');
+        if (T(tx - 1, ty) !== T_PLAT) R(ctx, x, y + 4, 2, 3, pk[4]); if (T(tx + 1, ty) !== T_PLAT) R(ctx, x + 14, y + 4, 2, 3, pk[4]);
       }
       if (t === T_SPIKE) {
         const x = tx * TS, y = ty * TS;
@@ -133,9 +155,10 @@ function buildTileLayer(lv) {
   const web = (x, y, dx) => { ctx.globalAlpha = 0.5; for (let k = 0; k < 9; k++) { R(ctx, x + dx * k, y, 1, 1, '#c8c8d8'); R(ctx, x, y + k, 1, 1, '#c8c8d8'); R(ctx, x + dx * (k >> 1), y + k - (k >> 1), 1, 1, '#c8c8d8'); } ctx.globalAlpha = 1; };
   lv.puddles = []; let lastTorch = -99;
   for (let ty = 3; ty < H - 3; ty++) {
-    const zc = zoneAt(ty), zone = ty > 84 ? 'mine' : ty > 50 ? 'crystal' : 'light';
+    const zc = zoneAt(ty), zone = styleAt(ty), hook = PROP_STYLES[zone];
     for (let tx = 1; tx < W - 1; tx++) {
       const t = T(tx, ty); const r = hash2(tx, ty, 61);
+      if (hook) { hook({ ctx, lv, T, open, free, R, mix, hash2, zc, TS, W, H, busy, dark }, tx, ty, t, r); continue; }
       // floors
       if (t === T_ROCK && open(tx, ty - 1) && T(tx, ty - 1) === T_AIR && free(tx, ty - 1) && T(tx - 1, ty - 1) !== T_SPIKE && T(tx + 1, ty - 1) !== T_SPIKE) {
         const fx = tx * TS, fy = ty * TS;
@@ -198,7 +221,8 @@ function mix2(a, b, t) { t = clamp(t, 0, 1); return [lerp(a[0], b[0], t), lerp(a
 function buildBgLayers(key) {
   const z = ZONES[key]; const S = 512;
   const far = mkCanvas(S, S), mid = mkCanvas(S, S), fg = mkCanvas(S, 96), arch = mkCanvas(S, S);
-  const rnd = rng(key.charCodeAt(0) * 977);
+  const rnd = rng(key.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) * 977);
+  if (BG_THEMES[key]) { const fgb0 = mkCanvas(S, 80); BG_THEMES[key]({ far, mid, fg, arch, fgb: fgb0, z, S, rnd, R, mix, hash2, mkCanvas, lerp, clamp }); return { far, mid, fg, fgb: fgb0, arch }; }
   const wrap = (ctx, fn, ox, oy) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) fn(dx, dy); };
   // far: soft glow + columns
   let c = far.getContext('2d');

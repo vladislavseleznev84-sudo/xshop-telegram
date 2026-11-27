@@ -1,6 +1,8 @@
 // THREADBOUND — Level 1: THE FORGOTTEN CAVE
 // Tile ids: 0 air, 1 rock, 2 one-way plank, 3 spikes, 4 ancient masonry, 5 illusion (looks like rock, passable)
-const T_AIR = 0, T_ROCK = 1, T_PLAT = 2, T_SPIKE = 3, T_BRICK = 4, T_ILLU = 5;
+const T_AIR = 0, T_ROCK = 1, T_PLAT = 2, T_SPIKE = 3, T_BRICK = 4, T_ILLU = 5, T_ICE = 6;
+// Level registry: LEVELS[n-1] = builder for chapter n (each in its own file)
+const LEVELS = [];
 
 function buildLevel1() {
   const W = 64, H = 160;
@@ -125,11 +127,14 @@ function buildLevel1() {
   E({ t: 'exit', x: 56, y: 13 });
 
   const start = { sol: { x: 6 * TS, y: 149 * TS }, umbra: { x: 8.5 * TS, y: 149 * TS } };
-  return { W, H, tiles, ents, start, name: 'THE FORGOTTEN CAVE' };
+  return { id: 1, W, H, tiles, ents, start, name: 'Забытая шахта', biome: 'cave', zoneSet: 'cave', startRow: 150, exitRow: 13,
+    // things the reachability bot cannot simulate: [fromX, floorRow, toX, floorRow, why]
+    links: [[47, 113, 43, 89, 'lift'], [33, 150, 36, 147, 'hoist C2'], [37, 127, 35, 124, 'hoist C4 step 1'], [26, 116, 27, 113, 'hoist C4 last step']] };
 }
+LEVELS[0] = buildLevel1;
 
 function levelToAscii(L) {
-  const ch = ['.', '#', '=', '^', 'B', 'i'];
+  const ch = ['.', '#', '=', '^', 'B', 'i', 'I'];
   const rows = [];
   for (let y = 0; y < L.H; y++) {
     let s = '';

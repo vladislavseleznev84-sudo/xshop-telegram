@@ -2,7 +2,7 @@
 const { C, World, TS } = require('./sim.cjs'); const PH = C.PH;
 function analyse(id, opts) {
   opts = opts || {}; const extraStarts = opts.starts || [];
-  const w = new World(C.buildLevel1());
+  const w = new World(C.LEVELS[(opts.chapter || 1) - 1]());
   w.doors.forEach((d) => (d.open = 1)); w.ghosts.forEach((g) => (g.vis = 99)); w.crumbles.forEach((k) => (k.st = 0));
   if (opts.gatesOpen) w.gates.forEach((g) => (g.ch = 'x', w.ch.x = true));
   const jv = C.CHAR[id].jump; const rects = () => w.solidRects({ id, shade: opts.shade ? 1 : 0 });
@@ -21,9 +21,9 @@ function analyse(id, opts) {
     for (let i = 0; i < n; i++) { w.moveX(c, c.vx * dt / n, R); w.moveY(c, c.vy * dt / n, R); }
     if (!c.ground) { const g = w.groundCheck(c, R); if (g.ok && c.vy >= 0) c.ground = true; }
   };
-  const flight = (c0, dir1, jf, switchF, dir2) => {
-    const c = Object.assign({}, c0); c.vx = dir1 * 40 * 0 + c0.vx; c.ground = true;
-    for (let f = 0; f < 150; f++) { const d = f >= switchF ? dir2 : dir1; step(c, d, jf, f, 1 / 60); if (spikeHit(c)) return null; if (c.y > w.H * TS) return null; if (f > 2 && c.ground) { c.vx = 0; return c; } }
+  const flight = (c0, dir1, jf, switchF, dir2, boost) => {
+    const c = Object.assign({}, c0); c.vx = dir1 * 40 * 0 + c0.vx; c.ground = true; if (boost) { c.vy = -boost; c.ground = false; }
+    for (let f = 0; f < 150; f++) { const d = f >= switchF ? dir2 : dir1; if (boost) { if (f > 2 && c.ground) { c.vx = 0; return c; } if (f === 0) { step(c, d, 9999, 99, 1 / 60); continue; } } step(c, d, jf, f, 1 / 60); if (spikeHit(c)) return null; if (c.y > w.H * TS) return null; if (f > 2 && c.ground) { c.vx = 0; return c; } }
     return null;
   };
   // start
@@ -38,6 +38,8 @@ function analyse(id, opts) {
       for (let f = 0; f < 400; f++) { step(c, dir, 0, f, 1 / 60); if (spikeHit(c)) break; if (c.y > w.H * TS) break; if (c.ground) { if (f % 3 === 0) addNode(c); } else if (f > 1) { // fell off edge: let it fall
           const cc = Object.assign({}, c); for (let g = 0; g < 200; g++) { step(cc, dir, 0, 99, 1 / 60); if (spikeHit(cc) || cc.y > w.H * TS) break; if (cc.ground) { addNode(cc); break; } } break; } }
     }
+    // springs: standing on one launches a long boosted flight
+    for (const sp of w.springs) if (c0.x + 8 > sp.x * TS && c0.x < (sp.x + sp.w) * TS && Math.abs(c0.y + 11 - (sp.y + 1) * TS) < 6) for (const dir of [-1, 0, 1]) for (const sw of [999, 30, 55]) for (const d2 of (sw === 999 ? [dir] : [0, -dir])) { const c = flight(Object.assign({}, c0, { vx: 0 }), dir, 0, sw, d2, sp.power); if (c) addNode(c); }
     // jumps: dir1, hold frames, switch
     for (const dir of [-1, 0, 1]) for (const jf of [10, 20, 40]) for (const sw of [999, 20, 35]) for (const d2 of (sw === 999 ? [dir] : [0, -dir])) {
       const c = flight(Object.assign({}, c0, { vx: dir * PH.RUN * (dir ? 1 : 0) }), dir, jf, sw, d2); if (c) addNode(c);
