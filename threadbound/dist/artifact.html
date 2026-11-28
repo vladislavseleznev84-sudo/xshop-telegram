@@ -1589,7 +1589,7 @@ class Game {
     // achievements derived
     if (w.umbra.pulling > 0 && w.reeling) this._haul = (this._haul || 0) + 1; if (this._haul > 40) this.unlock('haul');
     if (w.umbra.shade > 0 && w.gates.some((g) => this._overlapG(w.umbra, g))) this.unlock('shade');
-    if (w.lanterns.filter((l) => l.ch === 'lamps6').every((l) => l.lit)) this.unlock('lamps');
+    { const ls = w.lanterns.filter((l) => l.ch === 'lamps6'); if (this.chapter === 1 && ls.length && ls.every((l) => l.lit)) this.unlock('lamps'); }
   }
   _overlapG(c, g) { return c.x < g.rx + g.rw && c.x + c.w > g.rx && c.y < g.ry + g.rh && c.y + c.h > g.ry; }
 
@@ -1963,7 +1963,7 @@ Object.assign(Game.prototype, {
       this.T(w.shardsGot.size + ' / ' + w.shards.length, sx, 30 * u, 16 * u, '#ffe9a0', 'right', 800);
       h.fillStyle = '#ffd23f'; const dx = sx - h.measureText(w.shardsGot.size + ' / ' + w.shards.length).width - 14; h.beginPath(); h.moveTo(dx, 30 * u - 7); h.lineTo(dx + 5, 30 * u); h.lineTo(dx, 30 * u + 7); h.lineTo(dx - 5, 30 * u); h.closePath(); h.fill();
       // toasts
-      let ty = 74 * u; const tcx = (sl || 0) + 14 + 92; for (const t of this.toasts) { const a = clamp(Math.min(t.t / 0.25, (t.dur - t.t) / 0.4), 0, 1); h.globalAlpha = a; const wd = 184; rr(h, tcx - wd / 2, ty - 16 * u + (1 - a) * -8, wd, (t.small ? 34 : 46) * u, 12); h.fillStyle = 'rgba(20,10,40,0.82)'; h.fill(); h.strokeStyle = 'rgba(255,214,150,0.5)'; h.lineWidth = 1.5; h.stroke();
+      let ty = 74 * u; const tcx = (sl || 0) + 14 + 92; for (const t of this.toasts.slice(-2)) { const a = clamp(Math.min(t.t / 0.25, (t.dur - t.t) / 0.4), 0, 1); h.globalAlpha = a; const wd = 184; rr(h, tcx - wd / 2, ty - 16 * u + (1 - a) * -8, wd, (t.small ? 34 : 46) * u, 12); h.fillStyle = 'rgba(20,10,40,0.82)'; h.fill(); h.strokeStyle = 'rgba(255,214,150,0.5)'; h.lineWidth = 1.5; h.stroke();
         this.T(t.title, tcx, ty - 2 * u + (1 - a) * -8, 13 * u, '#ffd98a', 'center'); if (t.text) this.T(t.text, tcx, ty + 16 * u + (1 - a) * -8, 15 * u, '#fff', 'center', 800); ty += (t.small ? 40 : 54) * u; h.globalAlpha = 1; }
       // ability cooldown arc
       if (TBInput.touchMode && TBInput.br) { const bx = TBInput.bx[2], by = TBInput.by[2], br = TBInput.br[2]; const a = w.a; if (a.abilCD > 0) { const k = a.abilCD / (a.id === 'sol' ? 1.2 : 3.2); h.beginPath(); h.arc(bx, by, br + 3, -Math.PI / 2, -Math.PI / 2 + 6.283 * k); h.lineWidth = 4; h.strokeStyle = 'rgba(255,255,255,0.7)'; h.stroke(); } }
@@ -3569,6 +3569,1578 @@ const TBMusic = (function () {
     suspendFix() { tick(); },
   };
 })();
+
+// ── 12_ch2_forest.js
+// THREADBOUND — Chapter II: THE FOREST THAT REMEMBERS («Лес, который помнит»)
+// Mechanics: spring mushrooms, bloom plants (perm ghosts), hoists, lantern door, plate + lift, shadow gate.
+// Level: 64 x 172, ten chambers climbing from the cave mouth (row 164) to the gate of light (row 22).
+
+function buildLevel2() {
+  const W = 64, H = 172;
+  const tiles = new Uint8Array(W * H).fill(T_ROCK);
+  const ents = [];
+  const set = (x, y, v) => { if (x >= 0 && y >= 0 && x < W && y < H) tiles[y * W + x] = v; };
+  const fill = (x1, y1, x2, y2, v) => { for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) set(x, y, v); };
+  const air = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_AIR);
+  const rock = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ROCK);
+  const brick = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_BRICK);
+  const plat = (x, y, w) => fill(x, y, x + w - 1, y, T_PLAT);
+  const spikes = (x1, y, x2) => fill(x1, y, x2, y, T_SPIKE);
+  const illu = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ILLU);
+  const E = (o) => { ents.push(o); return o; };
+  const bloom = (x, y, w) => E({ t: 'ghost', x, y, w, perm: true });
+  const spring = (x, y, w, power) => E(power ? { t: 'spring', x, y, w: w || 2, power } : { t: 'spring', x, y, w: w || 2 });
+
+  // ───────── C1 · TUNNEL MOUTH (floor row 164) ─────────
+  air(2, 158, 16, 163);                         // the last tunnel of the cave
+  air(17, 148, 61, 163);                        // the forest opens: glade volume
+  rock(24, 163, 25, 163); rock(31, 162, 33, 163);   // root bumps: 1 and 2 tiles
+  E({ t: 'sign', x: 9, y: 163, text: 'Тоннель кончился. Что-то светится впереди' });
+  E({ t: 'shard', x: 24.5, y: 160.6, id: 's1' });
+  E({ t: 'cp', x: 38, y: 163, id: 1 });
+  E({ t: 'sign', x: 42, y: 163, text: 'Гриб-пружина. Прыгни на него — а ↑ в полёте подбросит выше' });
+  // ───────── C2 · MUSHROOM GLADE: springs (shelves are living shelf-fungus, one-way) ─────────
+  spring(45, 163, 2);                           // → shelf 1
+  plat(47, 160, 13);
+  spring(47, 159, 2);                           // → shelf 2
+  plat(41, 156, 8);
+  spring(41, 155, 2);                           // → shelf 3
+  plat(34, 152, 9);
+  rock(17, 152, 33, 155);                       // root balcony
+  E({ t: 'shard', x: 57, y: 156.6, id: 's2' });
+  E({ t: 'shard', x: 45.5, y: 151.4, id: 's3' });
+  E({ t: 'cp', x: 28, y: 151, id: 2 });
+  // ───────── C3 · FIRST BLOOMS: a ladder of sleeping flowers (2 tiles apart: both heroes manage) ─────────
+  air(22, 141, 32, 151);
+  bloom(22, 150, 3); bloom(24, 148, 3); bloom(22, 146, 3); bloom(24, 144, 3); bloom(22, 142, 3);
+  E({ t: 'sign', x: 25, y: 151, text: 'Спящие цветы. ✦ Соль будит их — и они остаются навсегда' });
+  E({ t: 'shard', x: 28.5, y: 143.4, id: 's4' });
+  // secret r1: an illusion in the balcony wall (crack + a mural about hidden things)
+  air(17, 149, 20, 151); illu(21, 149, 21, 151);
+  E({ t: 'mural', x: 23, y: 151, text: 'Корни помнят то, что скрыто. Свет видит сквозь кору.' });
+  E({ t: 'relic', x: 18, y: 151, id: 'r1', text: 'Первое, что я помню — тёплые руки и шум листьев. И кто-то второй рядом.' });
+  // ───────── C4 · THE DARK HOLLOW: three lanterns, hoists, shadow gate ─────────
+  air(6, 130, 53, 139);
+  plat(22, 140, 11);                            // the flowers lead up through a "floor" of roots
+  E({ t: 'cp', x: 36, y: 139, id: 3 });
+  E({ t: 'lantern', x: 48, y: 139, ch: 'lamps4', id: 'a' });
+  E({ t: 'lantern', x: 15, y: 139, ch: 'lamps4', id: 'b' });
+  rock(6, 137, 12, 139);                        // step S: 3 up (Sol jumps, Umbra is hoisted)
+  rock(6, 134, 9, 136);                         // step Q: 3 up again
+  E({ t: 'lantern', x: 7, y: 133, ch: 'lamps4', id: 'c' });
+  E({ t: 'sign', x: 28, y: 139, text: 'Темно. Огни сами не загорятся. ✦ — свет Соль' });
+  E({ t: 'sign', x: 11, y: 136, text: 'Выше — по очереди. Соль наверху, держи нить — Умбра подтянется' });
+  E({ t: 'shard', x: 40, y: 136, id: 's5' });
+  E({ t: 'shard', x: 11, y: 132, id: 's6' });
+  // secret r2: a shadow gate in the wall above step Q (only Umbra's shade slips through)
+  air(2, 131, 5, 133); E({ t: 'gate', x: 5, y: 131, w: 1, h: 3 });
+  E({ t: 'relic', x: 3, y: 133, id: 'r2', text: 'Когда погас свет, я спряталась в корнях. Корни не выдали.' });
+  // exit: a bark door in the east wall opens when the three lanterns burn
+  air(54, 136, 61, 139); air(55, 112, 61, 135);
+  E({ t: 'gate', x: 54, y: 136, w: 1, h: 4, ch: 'lamps4' });   // veil of shadow roots: melts when the three lanterns burn
+  E({ t: 'mural', x: 52, y: 139, text: 'Три огня — и корни-тени расступятся.' });
+  // ───────── C5 · THE SHAFT OF PETALS: spring then blooms, then the thorn hall ─────────
+  spring(56, 139, 2);
+  plat(58, 136, 4);
+  bloom(57, 134, 3); bloom(55, 132, 3); bloom(57, 130, 3); bloom(56, 128, 3); bloom(55, 126, 3);
+  E({ t: 'shard', x: 59.5, y: 131.4, id: 's7' });
+  // thorn hall (floor row 124): bridges of blooms over thorns, stepping up
+  air(4, 116, 61, 123);
+  air(14, 124, 43, 126); spikes(14, 126, 43);
+  bloom(38, 124, 3); bloom(41, 124, 3);                            // bridge 1
+  rock(33, 124, 37, 126);                       // island 1
+  bloom(28, 122, 3); bloom(31, 122, 3);                            // bridge 2
+  rock(23, 122, 27, 126);                       // island 2
+  bloom(18, 120, 3); bloom(21, 120, 3);                            // bridge 3
+  E({ t: 'cp', x: 48, y: 123, id: 4 });
+  E({ t: 'sign', x: 45, y: 123, text: 'Шипы. Мосты из цветов растут от ✦ — выращивай по одному' });
+  E({ t: 'shard', x: 30.5, y: 119.4, id: 's8' });
+  // ───────── C6 · HOIST STAIRS (3-tile steps up to the west: Sol jumps, Umbra rides the thread) ─────────
+  air(2, 100, 24, 119);
+  rock(14, 120, 17, 126);                       // island 3 (end of the bridges), top 120
+  rock(10, 117, 13, 123);                       // S1  top 117
+  rock(6, 114, 9, 123);                         // S2  top 114
+  rock(2, 111, 5, 123);                         // S3  top 111
+  plat(6, 111, 20);                             // bough: leads east to the leaf lifts
+  E({ t: 'sign', x: 16, y: 119, text: 'Ступени по три. Соль наверху + кнопка нити — Умбру подтянет' });
+  E({ t: 'cp', x: 14, y: 110, id: 5 });
+  E({ t: 'shard', x: 7.5, y: 112.6, id: 's9' });
+  // ───────── C7 · LEAF LIFTS over the thorn bed ─────────
+  air(25, 100, 61, 110); air(25, 111, 45, 111); spikes(27, 111, 45);
+  // three leaf lifts share one 8-second beat (phases chosen so each hand-over has a ≥1.5 s window)
+  E({ t: 'lift', x: 27, y: 110, w: 4, x2: 32, y2: 110, auto: true, oneway: true, speed: 32, pause: 1.5, phase: 0 });
+  E({ t: 'lift', x: 37, y: 110, w: 4, x2: 37, y2: 106, auto: true, oneway: true, speed: 32, pause: 2, phase: 4.25 });
+  E({ t: 'lift', x: 41, y: 106, w: 3, x2: 43, y2: 106, auto: true, oneway: true, speed: 16, pause: 2, phase: 0.25 });
+  rock(46, 104, 61, 111);                       // landing, top 104
+  E({ t: 'sign', x: 24, y: 110, text: 'Листья-лифты ходят сами. Шипы внизу — не торопись' });
+  E({ t: 'shard', x: 35, y: 106.5, id: 's10' });
+  E({ t: 'cp', x: 50, y: 103, id: 6 });
+  // ───────── C8 · THE POLLEN SHAFT: spring, shelf, bloom ladder, spring through the roof ─────────
+  air(40, 90, 61, 103);
+  air(56, 88, 61, 89);                          // the hole into the archive hall
+  spring(47, 103, 2);
+  plat(51, 100, 5);
+  bloom(53, 98, 3); bloom(55, 96, 3); bloom(57, 94, 3);
+  bloom(56, 92, 3); spring(56, 91, 2);
+  E({ t: 'shard', x: 49, y: 98.6, id: 's11' });
+  // secret r3: spring + bloom in the corner (the flower must be woken first)
+  spring(59, 103, 2);
+  bloom(59, 100, 3);
+  E({ t: 'relic', x: 60, y: 98.6, id: 'r3', text: 'Нить завязали двое одной ладонью. Тугая, но тёплая. Помню.' });
+  E({ t: 'sign', x: 49, y: 103, text: 'Гриб подбросит на полку. Дальше — цветы, а на крыше ещё один гриб' });
+  // ───────── C9 · THE ARCHIVE TREE (hall rows 62-87, floor 88) ─────────
+  air(28, 62, 61, 87);
+  rock(14, 56, 27, 87); air(19, 56, 22, 87);   // the great trunk with a hollow heart
+  air(23, 84, 27, 87);                          // root passage from the hall into the trunk
+  E({ t: 'cp', x: 46, y: 87, id: 7 });
+  // lantern a: a ladder of blooms along the trunk wall
+  [[33, 86], [31, 84], [33, 82], [31, 80], [33, 78], [31, 76], [33, 74]].forEach((p) => bloom(p[0], p[1], 3));
+  plat(28, 72, 6);
+  E({ t: 'lantern', x: 29, y: 71, ch: 'lamps9', id: 'a' });
+  E({ t: 'shard', x: 36.5, y: 80.6, id: 's12' });
+  // lantern b: a chain of springs
+  spring(49, 87, 2); plat(52, 84, 4);
+  spring(52, 83, 2); plat(48, 80, 5);
+  spring(48, 79, 2); plat(52, 76, 4);
+  E({ t: 'lantern', x: 54, y: 75, ch: 'lamps9', id: 'b' });
+  // lantern c: a plate (Umbra stays) powers a lift (Sol rides) up to the ledge
+  air(41, 88, 43, 89);
+  E({ t: 'plate', x: 44, y: 87, ch: 'lc9' });
+  E({ t: 'lift', x: 41, y: 88, w: 3, x2: 41, y2: 82, ch: 'lc9' });
+  rock(44, 82, 48, 84);
+  E({ t: 'lantern', x: 46, y: 81, ch: 'lamps9', id: 'c' });
+  E({ t: 'shard', x: 45, y: 79.6, id: 's13' });
+  E({ t: 'sign', x: 38, y: 87, text: 'Плита качает подъёмник, пока на ней стоят. Умбра — на плиту, Соль — наверх' });
+  E({ t: 'mural', x: 30, y: 87, text: 'Здесь корни помнят каждого. Зажгите три огня — ствол откроется.' });
+  // the trunk: a door of living bark, then a stair of springs inside
+  E({ t: 'gate', x: 27, y: 84, w: 1, h: 4, ch: 'lamps9' });   // the trunk's shadow-root veil
+  E({ t: 'cp', x: 25, y: 87, id: 8 });
+  spring(19, 87, 2);
+  [[21, 84], [19, 80], [21, 76], [19, 72], [21, 68], [19, 64], [21, 60]].forEach((p) => { plat(p[0], p[1], 2); spring(p[0], p[1] - 1, 2); });
+  E({ t: 'mural', x: 20, y: 79, text: 'В корнях — лица. Они улыбаются тем, кто помнит.' });
+  E({ t: 'mural', x: 22, y: 71, text: 'Две искры вошли в корни. Две искры вышли.' });
+  E({ t: 'shard', x: 20.5, y: 66, id: 's14' });
+  // ───────── C10 · THE CROWN: a lift of light up to the gate ─────────
+  rock(14, 56, 49, 61); air(19, 56, 22, 61); plat(21, 60, 2);
+  air(16, 44, 43, 55); air(38, 24, 43, 43);       // the crown hall, then a tube of light up to the gate
+  air(40, 56, 43, 57);
+  E({ t: 'cp', x: 27, y: 55, id: 9 });
+  E({ t: 'lift', x: 40, y: 56, w: 4, x2: 40, y2: 23, ch: 'crown', speed: 56, pause: 3 });
+  E({ t: 'lever', x: 38, y: 55, ch: 'crown', mode: 'latch' });
+  E({ t: 'sign', x: 34, y: 55, text: 'Рычаг (кнопка нити рядом) запускает лист света. Встаньте на него вдвоём' });
+  air(38, 14, 58, 22); air(38, 23, 43, 23); rock(44, 23, 58, 25);   // the gate hall; the lift station is its west end
+  brick(37, 13, 59, 13); brick(37, 14, 37, 22); brick(59, 14, 59, 22);
+  E({ t: 'cp', x: 46, y: 22, id: 10 });
+  E({ t: 'exit', x: 52, y: 22 });
+
+  const start = { sol: { x: 6 * TS, y: 163 * TS }, umbra: { x: 8.5 * TS, y: 163 * TS } };
+  return { id: 2, W, H, tiles, ents, start, name: 'Лес, который помнит', biome: 'forest', zoneSet: 'forest', skin: 'forest', startRow: 164, exitRow: 22,
+    links: [
+      [32, 152, 28, 152, 'balcony'],
+      [14, 140, 10, 137, 'hoist hollow S'], [10, 137, 8, 134, 'hoist hollow Q'],
+      [15, 120, 11, 117, 'hoist C6 S1'], [11, 117, 7, 114, 'hoist C6 S2'], [7, 114, 3, 111, 'hoist C6 S3'],
+      [25, 111, 47, 104, 'leaf lifts'],
+      [37, 56, 46, 23, 'crown lift'],
+    ],
+    help: {
+      0: 'Идите вправо. Вперёд, к свету — тоннель кончился.',
+      1: 'Гриб-пружина подбрасывает. Прыгните на него и держите ↑ — выше.',
+      2: 'Встаньте под спящими цветами и нажмите ✦ — они вырастут и останутся.',
+      3: 'Три фонаря: один у выхода, один у пола, один на уступе. ✦ зажигает огонь рядом.',
+      4: 'Мосты из цветов: встаньте у края, нажмите ✦ — по мосту можно идти.',
+      5: 'Ступени по три: Соль наверху держит нить — Умбру подтянет.',
+      6: 'Листья-лифты ходят сами. Ждите, пока лист подъедет, и шагайте.',
+      7: 'В зале три фонаря: цветы слева, грибы справа, подъёмник в середине. Плита держит подъёмник — Умбра на плиту.',
+      8: 'Внутри ствола — лестница из грибов. Прыгайте с одного на другой.',
+      9: 'Встаньте на лист света вдвоём и дождитесь верха.',
+      10: 'Вот и врата света.',
+    } };
+}
+LEVELS[1] = buildLevel2;
+
+// ───────────────────────── THEME: dusk forest ─────────────────────────
+Object.assign(ZONES, {
+  // F1 — root-dark bottom: indigo bark, pink glow-veins, lavender rim light
+  F1: { void: '#0d0824', dark: '#1a1136', rock: '#3a2c66', rim: '#b9a2ff', rimD: '#5e4aa4', accent: '#ff7fd6', amb: '#4d4684', haze: '#5a2a8a' },
+  // F2 — lit grove: warmer violet, pink + cyan glow
+  F2: { void: '#170f36', dark: '#261a4c', rock: '#4e3c86', rim: '#f0c4ff', rimD: '#8462c8', accent: '#7ee6ff', amb: '#7a6cb0', haze: '#9a4ab0' },
+  // F3 — bright canopy: pastel lilac, golden light
+  F3: { void: '#2a1c5a', dark: '#38276c', rock: '#6c55ac', rim: '#ffd9f2', rimD: '#a67edc', accent: '#fff0a8', amb: '#a898d4', haze: '#d878bc' },
+});
+ZONE_SETS.forest = { keys: [[172, 'F1'], [122, 'F1'], [106, 'F2'], [74, 'F2'], [52, 'F3'], [0, 'F3']], style: { F1: 'forest', F2: 'forest', F3: 'forest' } };
+SKINS.forest = {
+  plank: ['#2c1346', '#ffd0f4', '#d070c0', '#7a3a86', '#4a2460'],          // living shelf-fungus
+  door: ['#1a0e2a', '#4e3252', '#8a6a84', '#2a1a30'],                      // bark
+  lift: ['#0e2a30', '#a4f4d8', '#3eac92', '#1c5e5c'],                      // leaf
+  glyph: '#ff8ad8',
+};
+TILE_TEX.forest = (col, X, Y, depth, e, top, z, nv, t) => {
+  if (t === T_BRICK) return;
+  let r = col[0], g = col[1], b = col[2];
+  if (e >= 3.5) {                                  // deep: vertical bark fibres + pink veins
+    const f = (X + ((Y >> 5) * 7)) % 9;
+    if (f === 0) { r *= 0.9; g *= 0.88; b *= 0.93; } else if (f === 4) { r *= 1.04; g *= 1.02; b *= 1.05; }
+  } else if (top && e < 2.5) {                      // moss on every upward face: luminous teal-green
+    const k = e < 1 ? 0.62 : 0.4;
+    r = r * (1 - k) + 130 * k; g = g * (1 - k) + 236 * k; b = b * (1 - k) + 190 * k;
+  }
+  return [r, g, b];
+};
+PROP_STYLES.forest = (h, tx, ty, t, r) => {
+  const ctx = h.ctx, R = h.R, mix = h.mix, zc = h.zc, T = h.T;
+  if (t !== T_ROCK) return;
+  const x0 = tx * 16, y0 = ty * 16;
+  // floors
+  if (T(tx, ty - 1) === T_AIR && h.free(tx, ty - 1) && T(tx - 1, ty - 1) !== T_SPIKE && T(tx + 1, ty - 1) !== T_SPIKE) {
+    if (r < 0.1) {                                 // glow-mushroom cluster
+      const n = 2 + ((tx + ty) % 2);
+      for (let k = 0; k < n; k++) {
+        const sx = x0 + 3 + k * 5 + ((tx * 3 + k) % 3), hh = 4 + ((k * 5 + tx) % 5), cap = k % 2 ? zc.accent : mix(zc.accent, '#ff9ae0', 0.7);
+        R(ctx, sx + 1, y0 - hh, 1, hh, '#bfa8e8'); R(ctx, sx - 1, y0 - hh - 2, 5, 2, cap); R(ctx, sx, y0 - hh - 3, 3, 1, mix(cap, '#ffffff', 0.5)); R(ctx, sx, y0 - hh - 2, 1, 1, '#ffffff');
+      }
+      if (r < 0.03) h.lv.decor.push({ x: x0 + 8, y: y0 - 5, col: zc.accent, glow: 1 });
+    } else if (r < 0.34) {                         // grass tufts
+      for (let k = 0; k < 4; k++) { const gx = x0 + 2 + k * 3 + ((tx + k) % 2), gh = 3 + ((k * 7 + tx * 3) % 4); R(ctx, gx, y0 - gh, 1, gh, k % 2 ? '#8ad6c0' : '#b8a4f0'); R(ctx, gx, y0 - gh - 1, 1, 1, '#e8fff4'); }
+    } else if (r < 0.4) {                          // tiny flower
+      const fx = x0 + 4 + ((tx * 5) % 8); R(ctx, fx, y0 - 5, 1, 5, '#7ad0b0'); R(ctx, fx - 1, y0 - 7, 3, 2, r < 0.37 ? '#ffd0f0' : '#fff0a0'); R(ctx, fx, y0 - 6, 1, 1, '#ffffff');
+    }
+  }
+  // ceilings: hanging vines with pollen lights
+  if (T(tx, ty + 1) === T_AIR && h.free(tx, ty + 1) && r > 0.55 && r < 0.72) {
+    const len = 8 + ((tx * 7 + ty) % 5) * 5, vx = x0 + 4 + ((tx * 3) % 9);
+    for (let k = 0; k < len; k++) R(ctx, vx + ((k >> 3) % 2), y0 + 16 + k, 1, 1, k % 5 === 4 ? '#b8f0d8' : '#4a8a8a');
+    R(ctx, vx - 1, y0 + 16 + len, 3, 2, '#ff9ae0'); R(ctx, vx, y0 + 16 + len, 1, 1, '#ffffff');
+    if (r < 0.58) h.lv.decor.push({ x: vx, y: y0 + 16 + len, col: '#ff9ae0', glow: 1 });
+  }
+};
+BG_THEMES.F1 = (o) => forestBG(o, { trunks: 6, base: 0.22, glowN: 7, leaf: 0, root: 1 });
+BG_THEMES.F2 = (o) => forestBG(o, { trunks: 6, base: 0.3, glowN: 12, leaf: 1, root: 1 });
+BG_THEMES.F3 = (o) => forestBG(o, { trunks: 5, base: 0.4, glowN: 14, leaf: 2, root: 0 });
+function forestBG(o, cfg) {
+  const { far, arch, mid, fg, fgb, z, S, rnd, R, mix } = o;
+  const each = (fn) => { for (const dx of [-S, 0, S]) fn(dx); };
+  const each2 = (fn) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) fn(dx, dy); };
+  const glow = (c, x, y, r, col, a) => each2((dx, dy) => { const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); g.addColorStop(0, col + a); g.addColorStop(1, col + '00'); c.fillStyle = g; c.fillRect(x + dx - r, y + dy - r, r * 2, r * 2); });
+  const blob = (c, x, y, rx, ry, col) => each2((dx, dy) => { for (let yy = -ry; yy <= ry; yy++) { const w = Math.floor(rx * Math.sqrt(1 - (yy * yy) / (ry * ry + 0.01))); R(c, x + dx - w, y + dy + yy, 2 * w + 1, 1, col); } });
+  const trunk = (c, cx, w, base, hi, lo, ridge, ph) => each((dx) => {
+    const x0 = Math.round(cx - w / 2) + dx;
+    R(c, x0, 0, w, S, base); R(c, x0, 0, Math.max(2, (w * 0.12) | 0), S, hi); R(c, x0 + w - Math.max(3, (w * 0.2) | 0), 0, Math.max(3, (w * 0.2) | 0), S, lo);
+    for (let k = 1; k < w / 6; k++) { const rx = x0 + k * 6 + (ph % 3); for (let y = 0; y < S; y += 2) R(c, rx + Math.round(Math.sin(y * 6.2832 / S * 3 + k + ph) * 1.6), y, 1, 2, ridge); }
+    for (let n = 0; n < 4; n++) { const ky = ((ph * 97 + n * 131) % S), kx = x0 + 4 + ((n * 17 + ph) % Math.max(4, w - 10)); blob(c, kx - dx, ky, 3, 4, lo); }
+  });
+  const bkA = mix(z.void, z.rock, cfg.base), bkH = mix(bkA, z.rim, 0.22), bkL = mix(bkA, z.void, 0.5), bkR = mix(bkA, z.void, 0.25);
+  // ── far: haze + very distant trunks + glow motes
+  let c = far.getContext('2d');
+  for (let i = 0; i < 7; i++) glow(c, rnd() * S, rnd() * S, 70 + rnd() * 100, z.haze, '66');
+  for (let i = 0; i < cfg.trunks; i++) { const w = 38 + (rnd() * 40 | 0); trunk(c, (i * (S / cfg.trunks) + rnd() * 30) | 0, w, mix(z.void, z.rock, cfg.base * 0.7), mix(z.void, z.rim, 0.14), mix(z.void, '#000000', 0.2), mix(z.void, z.rock, cfg.base * 0.45), i); }
+  for (let i = 0; i < cfg.glowN; i++) { const x = rnd() * S, y = rnd() * S; glow(c, x, y, 16 + rnd() * 22, i % 3 ? z.accent : '#ff9ae0', '55'); each2((dx, dy) => R(c, x + dx, y + dy, 2, 2, mix(z.accent, '#ffffff', 0.6))); }
+  // ── arch: mid-far giant trunks with root flares + branches
+  c = arch.getContext('2d');
+  for (let i = 0; i < 4; i++) {
+    const cx = (i * 128 + 20 + rnd() * 70) | 0, w = 54 + (rnd() * 40 | 0);
+    trunk(c, cx, w, mix(bkA, z.void, 0.15), mix(bkA, z.rim, 0.3), bkL, bkR, i + 3);
+    const by = 40 + ((i * 151) % 420), side = i % 2 ? 1 : -1;                       // a branch curving off the trunk
+    each2((dx, dy) => { for (let k = 0; k < 70; k++) { const bx = cx + side * (w / 2 + k * 1.3) + dx, byy = by - Math.sin(k / 70 * 1.4) * 34 + dy; R(c, bx, byy, 2, Math.max(2, 7 - (k / 12 | 0)), bkA); R(c, bx, byy, 2, 1, bkH); } });
+    for (let k = 0; k < 3; k++) glow(c, cx + side * (30 + k * 26), by - 18 - k * 8, 18, z.accent, '44');
+  }
+  for (let i = 0; i < 8; i++) { const x = rnd() * S, y = rnd() * S; each2((dx, dy) => { R(c, x + dx, y + dy, 2, 2, mix(bkA, z.accent, 0.5)); }); }
+  // ── mid: slim dark trunks + hanging vines (low contrast: platforms must stay readable)
+  c = mid.getContext('2d');
+  for (let i = 0; i < 5; i++) { const w = 14 + (rnd() * 14 | 0); trunk(c, (i * 100 + rnd() * 60) | 0, w, mix(z.dark, z.void, 0.35), mix(z.dark, z.rock, 0.5), mix(z.void, '#000000', 0.3), mix(z.dark, z.void, 0.6), i + 7); }
+  for (let i = 0; i < 9; i++) { const x = (rnd() * S) | 0, y0 = (rnd() * S) | 0, len = 30 + (rnd() * 60 | 0); each2((dx, dy) => { for (let k = 0; k < len; k++) R(c, x + dx + Math.round(Math.sin(k * 0.18 + i) * 2), y0 + dy + k, 1, 1, mix(z.dark, z.accent, k % 9 === 0 ? 0.3 : 0.08)); }); glow(c, x, y0 + len, 9, z.accent, '55'); }
+  if (cfg.leaf) for (let i = 0; i < 14; i++) blob(c, rnd() * S, rnd() * S, 8 + (rnd() * 12 | 0), 3 + (rnd() * 3 | 0), mix(z.dark, z.haze, cfg.leaf === 2 ? 0.34 : 0.2));
+  // ── fg: canopy silhouettes + hanging vines (dark, from the top of the screen)
+  c = fg.getContext('2d'); const sil = mix(z.void, '#000000', 0.55), silL = mix(sil, z.rimD, 0.4);
+  for (let i = 0; i < 12; i++) { const x = rnd() * S, r = 14 + (rnd() * 26 | 0); each((dx) => { for (let yy = 0; yy < r * 0.6; yy++) { const w = Math.floor(r * Math.sqrt(1 - Math.pow(1 - yy / (r * 0.6), 2))); R(c, x + dx - w, yy, w * 2, 1, yy > r * 0.6 - 2 ? silL : sil); } }); }
+  for (let i = 0; i < 10; i++) { const x = (rnd() * S) | 0, len = 20 + (rnd() * 52 | 0); each((dx) => { for (let k = 0; k < len; k++) R(c, x + dx + Math.round(Math.sin(k * 0.2 + i) * 1.5), k, 1, 1, sil); R(c, x + dx - 1, len, 3, 2, '#ff9ae0'); }); }
+  // ── fgb: root silhouettes + tiny mushrooms at the bottom
+  c = fgb.getContext('2d');
+  for (let i = 0; i < 9; i++) { const x = rnd() * S, wd = 20 + (rnd() * 40 | 0), hh = 12 + (rnd() * 30 | 0); each((dx) => { for (let yy = 0; yy < hh; yy++) { const w = Math.round(wd / 2 * (1 - yy / hh) + 1); R(c, x + dx - w, 80 - yy, w * 2, 1, yy === hh - 1 ? silL : sil); } }); }
+  for (let i = 0; i < 6; i++) { const x = rnd() * S; each((dx) => { R(c, x + dx, 70, 1, 10, sil); R(c, x + dx - 3, 68, 7, 3, mix(sil, z.accent, 0.4)); }); }
+}
+
+// ───────────────────────── STORY: first memories ─────────────────────────
+Object.assign(COND, {
+  f2Bloom(s, w) { return w.ghosts.some((g) => g.perm && (g.grow || 0) > 0.6); },
+  f2Lamp1(s, w) { const L = w.lanterns.filter((l) => l.ch === 'lamps4'); return L.some((l) => l.lit) && !L.every((l) => l.lit); },
+  f2Lamps4(s, w) { const L = w.lanterns.filter((l) => l.ch === 'lamps4'); return L.length > 0 && L.every((l) => l.lit); },
+  f2Lamps9(s, w) { const L = w.lanterns.filter((l) => l.ch === 'lamps9'); return L.length > 0 && L.every((l) => l.lit); },
+  f2Ride(s, w) { const l = w.lifts[w.lifts.length - 1]; return !!l && l.ch === 'crown' && l._mv && l.py < l.oy - 40 && w.sol.gref === l && w.umbra.gref === l; },
+});
+Object.assign(STORY_DATA.memories, {
+  m4: { chapter: 2, title: 'Сердце и деревья', scene: 'heartTrees', line: 'Когда-то деревья росли к тёплому шару посреди мира.' },
+  m5: { chapter: 2, title: 'Тишина в лесу', scene: 'silenceForest', line: 'Огни леса гасли один за другим. Две искры спрятались в корнях.' },
+  m6: { chapter: 2, title: 'Две искры', scene: 'twoSparks', line: 'Две искры. Одна нить.' },
+});
+Object.assign(STORY_DATA.chapters[1], {
+  planned: false,
+  relics: { r1: 'm4', r2: 'm5', r3: 'm6' },
+  after: {
+    m4: [{ a: 'emote', who: 'both', kind: 'look', dur: 1.6 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }, { a: 'sub', text: 'Деревья тянулись к теплу. Как мы.', dur: 3.2 }],
+    m5: [{ a: 'emote', who: 'umbra', kind: 'worry', dur: 1.6 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.4 }, { a: 'wait', dur: 0.6 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }, { a: 'sub', text: 'Корни не выдали. Они помнят.', dur: 3 }],
+    m6: [{ a: 'hug', dur: 1.8 }, { a: 'sub', text: 'Две искры. Это ведь мы?', dur: 3 }],
+  },
+  beats: [
+    { id: 'intro2', on: { type: 'begin' }, steps: [
+      { a: 'wait', dur: 0.9 }, { a: 'card', title: 'ГЛАВА II', sub: 'Лес, который помнит', dur: 3.6 }, { a: 'sub', text: 'Пахнет мокрой корой. И чем-то живым.', dur: 3 },
+      { a: 'wait', dur: 1.8 }, { a: 'bubble', who: 'sol', icon: '?', dur: 1.4 }, { a: 'wait', dur: 0.9 }, { a: 'bubble', who: 'umbra', icon: 'dots', dur: 1.4 }, { a: 'sub', text: 'Тоннель кончается. Впереди — свет.', dur: 3 } ] },
+    { id: 'f2_wonder', on: { zone: [18, 148, 24, 163] }, steps: [
+      { a: 'lock', dur: 3.4 }, { a: 'zoom', z: 1.18 }, { a: 'boost', v: 1.2, dur: 4 }, { a: 'emote', who: 'both', kind: 'look', dur: 2.4 },
+      { a: 'bubble', who: 'sol', icon: '!', dur: 1.6 }, { a: 'wait', dur: 1.2 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.6 },
+      { a: 'sub', text: 'Лес. Живой. И он светится для нас.', dur: 3.6 }, { a: 'wait', dur: 2 }, { a: 'zoom', z: 1 } ] },
+    { id: 'f2_spring', on: { type: 'spring' }, steps: [
+      { a: 'emote', who: 'both', kind: 'joy', dur: 1.2 }, { a: 'bubble', who: 'sol', icon: 'note', dur: 1.4 }, { a: 'bubble', who: 'umbra', icon: 'spark', dur: 1.4 },
+      { a: 'sub', text: 'Лес подбрасывает нас, как смеётся.', dur: 3 } ] },
+    { id: 'f2_bloom', on: { cond: 'f2Bloom' }, steps: [
+      { a: 'emote', who: 'sol', kind: 'joy', dur: 1.2 }, { a: 'bubble', who: 'umbra', icon: '!', dur: 1.3 }, { a: 'sub', text: 'Цветы просыпаются от света — и остаются.', dur: 3.2 } ] },
+    { id: 'f2_hollow', on: { zone: [8, 130, 40, 139] }, steps: [
+      { a: 'emote', who: 'umbra', kind: 'worry', dur: 2.4 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.6 }, { a: 'wait', dur: 1 },
+      { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.5 }, { a: 'sub', text: 'Тут темно. Даже Умбре не по себе.', dur: 3.2 } ] },
+    { id: 'f2_lamp1', on: { cond: 'f2Lamp1' }, steps: [
+      { a: 'emote', who: 'umbra', kind: 'look', dur: 1.2 }, { a: 'sub', text: 'Первый огонёк. Темнота отступает.', dur: 2.8 } ] },
+    { id: 'f2_lamps4', on: { cond: 'f2Lamps4' }, steps: [
+      { a: 'boost', v: 1, dur: 3.2 }, { a: 'emote', who: 'both', kind: 'joy', dur: 1.2 }, { a: 'wait', dur: 0.8 }, { a: 'hug', dur: 1.6 },
+      { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.5 }, { a: 'sub', text: 'Свет Соль рядом — и страх тает.', dur: 3.2 } ] },
+    { id: 'f2_haul', on: { cond: 'haulDone' }, steps: [
+      { a: 'emote', who: 'umbra', kind: 'joy', dur: 0.8 }, { a: 'bubble', who: 'sol', icon: 'up', dur: 1.4 }, { a: 'sub', text: 'Вместе — выше.', dur: 2.4 } ] },
+    { id: 'f2_death', on: { type: 'respawn' }, steps: [
+      { a: 'wait', dur: 0.4 }, { a: 'emote', who: 'both', kind: 'worry', dur: 1 }, { a: 'sub', text: 'Лес терпелив. Ещё раз.', dur: 2.6 } ] },
+    { id: 'f2_lamps9', on: { cond: 'f2Lamps9' }, steps: [
+      { a: 'lock', dur: 4 }, { a: 'zoom', z: 1.25 }, { a: 'boost', v: 1.5, dur: 5 }, { a: 'emote', who: 'both', kind: 'look', dur: 2.4 },
+      { a: 'sub', text: 'Ствол раскрылся. Корни светятся изнутри.', dur: 3.2 }, { a: 'wait', dur: 2.6 }, { a: 'sub', text: 'Дерево-архив. Оно помнит всех.', dur: 3 }, { a: 'zoom', z: 1 } ] },
+    { id: 'f2_archive', on: { zone: [19, 62, 22, 86] }, steps: [
+      { a: 'emote', who: 'both', kind: 'look', dur: 2.2 }, { a: 'bubble', who: 'sol', icon: '!', dur: 1.4 }, { a: 'wait', dur: 1 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.5 },
+      { a: 'sub', text: 'В корнях — картинки. Это наши первые дни.', dur: 3.6 } ] },
+    { id: 'f2_ride', on: { cond: 'f2Ride' }, steps: [
+      { a: 'emote', who: 'both', kind: 'sit', dur: 3.6 }, { a: 'bubble', who: 'umbra', icon: 'note', dur: 2 }, { a: 'sub', text: 'Лист света несёт нас к вершине.', dur: 3.4 } ] },
+    { id: 'win2', on: { type: 'win' }, steps: [
+      { a: 'sub', text: 'Лес запомнил нас. Теперь — выше.', dur: 3.6 }, { a: 'hug', dur: 2.6 },
+      { a: 'card', title: 'КОНЕЦ ГЛАВЫ II · ДАЛЕЕ', sub: 'Замёрзшее небо', dur: 4.2, tail: 'Глава III' } ] },
+  ],
+});
+MEMORY_SCENES.heartTrees = (c, t, h) => {
+  h.ground(); const k = Math.min(1, t / 5), r = 11 + Math.sin(t * 2) * 1;
+  h.glow(96, 46, 62, '#ffb347', 0.8); h.circ(96, 46, r + 2, '#ffb347'); h.circ(96, 46, r, '#ffe9a0'); h.circ(96, 46, r - 5, '#fffbe8');
+  [[14, 0.6], [34, 0.9], [58, 1.1], [134, 1.1], [158, 0.9], [178, 0.6]].forEach(([x0, sc], i) => {
+    const hgt = Math.round((26 + 24 * sc) * k), lean = (96 - x0) * 0.22 * k; const col = i % 2 ? '#2a1a4a' : '#221440';
+    for (let y = 0; y < hgt; y++) h.P(x0 + lean * (y / Math.max(1, hgt)), 92 - y, 4 + Math.round(sc * 2), 1, col);
+    const tx = x0 + lean, ty = 92 - hgt; h.circ(tx, ty, 8 + Math.round(sc * 4), '#4a3a8a'); h.circ(tx - 2, ty - 2, 5 + Math.round(sc * 3), i % 2 ? '#c070c0' : '#7a68c8');
+    h.glow(tx, ty, 18, '#ffb8e0', 0.18 * k);
+  });
+  for (let i = 0; i < 14; i++) h.P(96 + Math.sin(t * 0.8 + i * 2) * (24 + i * 3), 46 - ((t * 9 + i * 7) % 44), 1, 1, '#ffe9a0');
+  h.cre('umbra', 62, 92, 1, 0.9); h.cre('sol', 130, 92, -1, 0.9);
+};
+MEMORY_SCENES.silenceForest = (c, t, h) => {
+  h.ground(); const lit = Math.max(0, 30 - Math.floor(t * 3.2));
+  for (let i = 0; i < 7; i++) { const x = 12 + i * 28, hh = 52 + (i * 13) % 20; h.P(x, 92 - hh, 5, hh, '#17102a'); h.circ(x + 2, 92 - hh, 13, '#1c1434'); }
+  for (let i = 0; i < 30; i++) { const x = 8 + (i * 41) % 176, y = 22 + (i * 23) % 56; if (i < lit) { h.P(x, y, 2, 2, i % 3 ? '#ffd8f0' : '#a8e8ff'); h.glow(x, y, 7, '#ffb8e8', 0.25); } else h.P(x, y, 2, 2, '#241a3a'); }
+  const hide = Math.min(1, Math.max(0, (t - 3) / 5)); const sy = 88 - hide * 2;
+  h.glow(86, sy, 14, '#ffe9a0', 0.6 * (1 - hide * 0.4)); h.circ(86, sy, 2, '#fff2c0'); h.glow(104, sy, 14, '#7a58ff', 0.6 * (1 - hide * 0.4)); h.circ(104, sy, 2, '#b8a0ff');
+  for (let i = 0; i < 9; i++) { const rx = 62 + i * 8, rl = 6 + ((i * 7) % 9) * hide; h.P(rx, 93 - rl, 4, rl + 1, '#0a0614'); }
+  h.P(0, 92, 192, 16, '#0a0614');
+};
+MEMORY_SCENES.twoSparks = (c, t, h) => {
+  const k = Math.min(1, t / 6); const ax = 62 + k * 16, bx = 130 - k * 16, ay = 58 + Math.sin(t * 1.6) * 3, by = 50 + Math.cos(t * 1.5) * 3;
+  h.glow(ax, ay, 26, '#ffe9a0', 0.7); h.circ(ax, ay, 4, '#fff2c0'); h.glow(bx, by, 26, '#7a58ff', 0.7); h.circ(bx, by, 4, '#b8a0ff');
+  for (let i = 0; i <= 40; i++) { const s = i / 40, a = Math.min(1, Math.max(0, t / 2.5 - s)); h.P(ax + (bx - ax) * s, ay + (by - ay) * s + Math.sin(s * 3.14) * 9 * (1 - k * 0.6), 2, 2, `rgba(${(255 - 90 * s) | 0},${(214 - 70 * s) | 0},255,${a})`); }
+  if (t > 4) h.glow((ax + bx) / 2, (ay + by) / 2 + 4, 14, '#fff2c0', Math.min(0.8, (t - 4) * 0.4));
+  h.P(176, 0, 3, 34 + Math.min(20, t * 6), `rgba(255,255,255,${0.1 + 0.05 * Math.sin(t * 3)})`);   // an unseen hand
+  for (let i = 0; i < 22; i++) h.P((i * 47 + t * 3) % 192, 6 + (i * 29) % 90, 1, 1, i % 4 ? '#3a2a6a' : '#6a5aa0');
+};
+
+// ── 13_ch3_sky.js
+// THREADBOUND — Chapter III · «Замёрзшее небо» (The Frozen Sky)
+// Level + theme + story, all in this one file. LEVELS[2] = buildLevel3.
+// Mechanics: ICE (slippery floors) → WIND (updrafts, headwind/tailwind gaps) → THIN ICE (crumble) + timed levers → everything together.
+function buildLevel3() {
+  const W = 64, H = 180;
+  const tiles = new Uint8Array(W * H).fill(T_ROCK);
+  const ents = [];
+  const set = (x, y, v) => { if (x >= 0 && y >= 0 && x < W && y < H) tiles[y * W + x] = v; };
+  const fill = (x1, y1, x2, y2, v) => { for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) set(x, y, v); };
+  const air = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_AIR);
+  const rock = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ROCK);
+  const brick = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_BRICK);
+  const ice = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ICE);
+  const illu = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ILLU);
+  const plat = (x, y, w) => fill(x, y, x + w - 1, y, T_PLAT);
+  const spikes = (x1, y, x2) => fill(x1, y, x2, y, T_SPIKE);
+  const E = (o) => { ents.push(o); return o; };
+  // zig-zag of one-way planks climbing from row yBottom up to yTop (2 rows apart) between two columns
+  const zig = (xl, xr, yBottom, yTop, w) => { let i = 0; for (let y = yBottom; y >= yTop; y -= 2, i++) plat(i % 2 === 0 ? xl : xr, y, w || 3); };
+
+  // ───────── C1 · FROZEN CAVE MOUTH (floor row 172): the first ice ─────────
+  air(2, 163, 36, 171);
+  ice(13, 172, 21, 173);
+  air(22, 172, 23, 174); spikes(22, 174, 23);
+  ice(24, 172, 34, 173);
+  E({ t: 'sign', x: 8, y: 171, text: 'Лёд скользкий. Отпусти кнопку заранее — ты ещё проедешь' });
+  E({ t: 'cp', x: 11, y: 171, id: 1 });
+  E({ t: 'shard', x: 17, y: 169, id: 's1' });
+  E({ t: 'shard', x: 22.5, y: 168.5, id: 's2' });
+  E({ t: 'sign', x: 20, y: 171, text: 'Шипы за льдом. Разбегись и прыгай' });
+
+  // ───────── C2 · THE ICE STAIRCASE (shaft x37-50, solid ice steps climbing to the chimney floor, row 159) ─────────
+  air(37, 159, 50, 171);
+  ice(38, 170, 39, 171); ice(40, 168, 41, 171); ice(42, 166, 43, 171); ice(44, 164, 46, 171); ice(47, 162, 50, 171);
+  E({ t: 'shard', x: 41, y: 165.5, id: 's4' });
+  E({ t: 'sign', x: 48, y: 161, text: 'Ступень в три плитки. Соль наверху — держи кнопку нити, и Умбру подтянет' });
+  E({ t: 'mural', x: 36, y: 171, text: 'Лёд помнит тех, кто здесь шёл. Скользить — это тоже идти.' });
+
+  // ───────── C3 · THE CHIMNEY (first wind: updrafts) ─────────
+  air(50, 134, 61, 158);
+  E({ t: 'cp', x: 53, y: 158, id: 2 });
+  E({ t: 'sign', x: 55, y: 158, text: 'Тёплый поток поднимает вверх. Встань в него и держи вправо-влево' });
+  E({ t: 'wind', x: 56, y: 147, w: 4, h: 12, fx: 0, fy: -1300 });
+  rock(50, 147, 55, 148);                                       // ledge M
+  E({ t: 'wind', x: 50, y: 135, w: 4, h: 12, fx: 0, fy: -1300 });
+  E({ t: 'shard', x: 58, y: 152, id: 's5' });
+  E({ t: 'shard', x: 52, y: 141, id: 's6' });
+  // secret 1 · behind an illusion in the east wall of the chimney foot: a crack gives it away, Sol's light shows it
+  air(62, 155, 63, 158); illu(62, 155, 62, 158);
+  E({ t: 'relic', x: 63, y: 158, id: 'r1', text: 'Двое летели порознь. Между ними — тонкая нить.' });
+  E({ t: 'mural', x: 59, y: 158, text: 'Свет Соль видит сквозь камень. Там, где трещина.' });
+  // secret 3 · bonus draft above the first one, the niche in the east wall
+  E({ t: 'wind', x: 58, y: 131, w: 2, h: 16, fx: 0, fy: -1300 });
+  rock(60, 131, 61, 132); air(60, 128, 61, 130);
+  E({ t: 'relic', x: 61, y: 130, id: 'r3', text: 'Выше облаков — тишина. Но кто-то слушает.' });
+
+  // ───────── C4 · THE THERMALS (hall floor row 135, going west): 5-tile gaps that only the warm updrafts let you cross ─────────
+  air(5, 125, 61, 134);
+  air(19, 135, 43, 142); spikes(19, 142, 43);
+  [34, 24].forEach((sx) => { rock(sx, 135, sx + 4, 136); rock(sx + 1, 137, sx + 3, 138); ice(sx, 135, sx + 4, 135); });   // ice floes: stones of the chasm
+  [[39, 5], [29, 5], [19, 5]].forEach((g) => E({ t: 'wind', x: g[0], y: 126, w: g[1], h: 8.2, fx: 0, fy: -700 }));
+  E({ t: 'cp', x: 46, y: 134, id: 3 });
+  E({ t: 'sign', x: 44, y: 134, text: 'Над пропастью тёплый поток. Прыгни в него — он удержит тебя в воздухе' });
+  [[41.5, 130], [21.5, 130]].forEach((p) => E({ t: 'shard', x: p[0], y: p[1], id: 'sx' }));
+  // secret 2 · a shadow gate in the west wall: only Umbra's shade slips through
+  air(2, 131, 4, 134); E({ t: 'gate', x: 4, y: 131, w: 1, h: 4 });
+  E({ t: 'relic', x: 2, y: 134, id: 'r2', text: 'Тот, кто держал нить, не отпустил. Он стал тенью, чтобы не упасть.' });
+  E({ t: 'mural', x: 7, y: 134, text: 'Тень идёт туда, куда свет не смеет.' });
+  air(5, 117, 12, 124); zig(6, 10, 133, 119, 3);          // planks up to hall 5
+
+  // ───────── C5 · THE ICE GAUNTLET (hall floor row 117, going east) ─────────
+  air(5, 107, 58, 116);
+  ice(18, 117, 26, 118);
+  air(27, 117, 28, 119); spikes(27, 119, 28);
+  ice(29, 117, 36, 118);
+  air(37, 117, 38, 119); spikes(37, 119, 38);
+  ice(44, 117, 52, 118);
+  E({ t: 'cp', x: 14, y: 116, id: 4 });
+  E({ t: 'sign', x: 16, y: 116, text: 'Лёд и шипы. Не разгоняйся без нужды — прыгай у самого края' });
+  E({ t: 'cp', x: 41, y: 116, id: 5 });
+  E({ t: 'shard', x: 27.5, y: 112.5, id: 's11' });
+  E({ t: 'shard', x: 37.5, y: 112.5, id: 's12' });
+  air(53, 101, 61, 116); zig(54, 58, 115, 103, 3);        // planks up to hall 6 (7 planks, left column first and last)
+
+  // ───────── C6 · THE THIN-ICE LAKE (hall floor row 101, going west): crumbling stretches between solid ice islands; a timed lever opens the last door ─────────
+  air(16, 91, 61, 100);
+  air(18, 101, 43, 105); spikes(18, 105, 43);
+  [[35, 39], [26, 30], [18, 21]].forEach((i) => { rock(i[0], 101, i[1], 105); ice(i[0], 101, i[1], 101); });   // islands
+  [42, 40, 33, 31, 24, 22].forEach((x) => E({ t: 'crumble', x, y: 101, w: 2 }));                              // thin ice: three stretches of 4 tiles
+  E({ t: 'cp', x: 47, y: 100, id: 6 });
+  E({ t: 'sign', x: 45, y: 100, text: 'Тонкий лёд проваливается. Переходи по одному и возвращайся к нити: ⇄ — смена героя' });
+  E({ t: 'shard', x: 37, y: 97, id: 's13' });
+  E({ t: 'cp', x: 27, y: 100, id: 7 });
+  E({ t: 'lever', x: 29, y: 100, ch: 'thaw', mode: 'timed', time: 14 });
+  E({ t: 'sign', x: 26, y: 100, text: 'Рычаг откроет дверь ненадолго. Лёд позади уже вернулся — иди по одному, потом вместе' });
+  air(5, 97, 15, 100); E({ t: 'door', x: 14, y: 97, w: 1, h: 4, ch: 'thaw' });
+  air(5, 85, 12, 96); zig(10, 6, 99, 87, 3);              // planks up to hall 7 (7 planks, right column first and last)
+
+  // ───────── C7 · THE STORM (hall floor row 85, going east): headwind pits, a shelter, a bluff ─────────
+  air(5, 75, 61, 84);
+  air(22, 85, 23, 87); spikes(22, 87, 23);
+  air(28, 85, 31, 86);                                      // shelter pocket (2 deep, out of the wind)
+  air(34, 85, 35, 87); spikes(34, 87, 35);
+  rock(38, 82, 43, 84); ice(38, 82, 43, 82);                // bluff: 3-tile step for Umbra (hoist)
+  air(46, 85, 47, 87); spikes(46, 87, 47);
+  E({ t: 'wind', x: 14, y: 75, w: 22, h: 9.2, fx: -200, fy: 80 }); E({ t: 'wind', x: 44, y: 75, w: 8, h: 9.2, fx: -200, fy: 80 });   // not over the bluff: standing there stays calm
+  E({ t: 'cp', x: 15, y: 84, id: 7 });
+  E({ t: 'sign', x: 17, y: 84, text: 'Буря дует в лицо. Прыгай — ветер короче прыжок. Укрыться можно в яме' });
+  E({ t: 'cp', x: 29, y: 86, id: 8 });
+  E({ t: 'shard', x: 23, y: 80.5, id: 's14' });
+  E({ t: 'sign', x: 36, y: 84, text: 'Выступ в три плитки: Соль наверху держит нить — Умбру подтянет' });
+  air(53, 69, 61, 84); zig(54, 58, 83, 71, 3);            // planks up to hall 8
+
+  // ───────── C8 · THE FROZEN RUINS (hall floor row 69, going west): Sol's light grows ice-blooms, Umbra's shade opens the gate ─────────
+  air(16, 59, 61, 68);
+  air(20, 69, 39, 73); spikes(20, 73, 39);
+  [[36, 68], [32, 66], [28, 64], [24, 66], [20, 68]].forEach((b) => E({ t: 'ghost', x: b[0], y: b[1], w: 3, perm: true }));
+  E({ t: 'mural', x: 44, y: 68, text: 'Свет Соль будит ледяные цветы. Они вырастут — и останутся.' });
+  E({ t: 'cp', x: 42, y: 68, id: 9 });
+  E({ t: 'shard', x: 28.5, y: 61, id: 's16' });
+  air(5, 65, 15, 68); E({ t: 'gate', x: 15, y: 65, w: 1, h: 4, ch: 'rune8' });
+  E({ t: 'lever', x: 13, y: 68, ch: 'rune8', mode: 'latch' });
+  E({ t: 'sign', x: 17, y: 68, text: 'Врата теней. Умбра пройдёт сквозь них (✦) и потянет рычаг — откроет путь всем' });
+  air(5, 53, 12, 64); zig(10, 6, 67, 55, 3);              // planks up to hall 9
+
+  // ───────── C9 · THE SUMMIT RUN (hall floor row 53, going east): ice + headwind + thin ice + a timed door ─────────
+  air(5, 43, 45, 52);
+  ice(18, 53, 30, 54);
+  air(31, 53, 32, 55); spikes(31, 55, 32);
+  ice(33, 53, 38, 54);
+  air(39, 53, 44, 57); spikes(39, 57, 44);
+  [39, 41, 43].forEach((x) => E({ t: 'crumble', x, y: 53, w: 2 }));
+  ice(45, 53, 52, 54);
+  air(46, 49, 52, 52); rock(46, 43, 52, 48); E({ t: 'door', x: 48, y: 49, w: 1, h: 4, ch: 'sprint' });
+  E({ t: 'wind', x: 20, y: 43, w: 24, h: 9.2, fx: -200, fy: 80 });
+  E({ t: 'cp', x: 15, y: 52, id: 10 });
+  E({ t: 'lever', x: 16, y: 52, ch: 'sprint', mode: 'timed', time: 14 });
+  E({ t: 'sign', x: 14, y: 52, text: 'Дверь откроется ненадолго. Бегом: лёд, шипы, ветер и тонкий мост' });
+  E({ t: 'cp', x: 50, y: 52, id: 11 });
+  E({ t: 'shard', x: 31.5, y: 48, id: 's17' });
+  air(53, 37, 61, 52); zig(54, 58, 51, 39, 3);            // planks up to the altar
+
+  // ───────── C10 · THE ALTAR (hall floor row 37, going west) → tower → gate of light ─────────
+  air(13, 27, 61, 36);
+  brick(24, 35, 40, 36); brick(30, 33, 34, 34);             // dais and the altar stone
+  brick(28, 17, 36, 26); ice(29, 18, 35, 25);               // the mirror of ice set high in the north wall (the shrine's window)
+  E({ t: 'cp', x: 50, y: 36, id: 12 });
+  E({ t: 'mural', x: 44, y: 36, text: 'Здесь Сердце было одним. Лёд всё помнит.' });
+  E({ t: 'shard', x: 28, y: 32, id: 's18' });
+  E({ t: 'mural', x: 18, y: 36, text: 'Свет — это память, которая решила светить.' });
+  air(5, 14, 12, 36); zig(10, 6, 35, 17, 3);
+  air(5, 10, 12, 13); brick(4, 9, 13, 9); brick(4, 10, 4, 13);
+  E({ t: 'cp', x: 16, y: 36, id: 13 });
+  E({ t: 'exit', x: 7, y: 15, ending: false });
+
+  ents.filter((e) => e.t === 'shard').forEach((e, i) => { e.id = 's' + (i + 1); });
+  ents.filter((e) => e.t === 'cp').forEach((e, i) => { e.id = i + 1; });                 // checkpoints are numbered in path order
+  const start = { sol: { x: 6 * TS, y: 171 * TS }, umbra: { x: 8.5 * TS, y: 171 * TS } };
+  return { id: 3, W, H, tiles, ents, start, name: 'Замёрзшее небо', biome: 'sky', zoneSet: 'sky', skin: 'sky', startRow: 172, exitRow: 14,
+    links: [[49, 162, 52, 159, 'hoist C2 top'], [56, 159, 48, 135, 'updraft chimney'], [59, 159, 61, 131, 'bonus draft niche'],
+      [44, 135, 37, 135, 'thermal gap 1'], [34, 135, 27, 135, 'thermal gap 2'], [24, 135, 17, 135, 'thermal gap 3'],
+      [37, 85, 39, 82, 'hoist C7 bluff'], [19, 69, 12, 69, 'shadow gate lever C8 (Umbra opens it for Sol)']],
+    help: { 0: 'Идите вверх по ледяным ступеням. Тормозите заранее: лёд скользкий.', 1: 'Ступень в три плитки: Соль наверху, кнопка нити — Умбру подтянет.', 2: 'Встаньте в тёплый поток справа и держите в сторону ступени.',
+      3: 'Прыгайте в поток над пропастью: он удержит в воздухе. Переходите по одному (⇄).', 4: 'Лёд скользкий: отпускайте кнопку заранее, прыгайте у самого края.', 5: 'Следующие шипы за широким льдом. Не спешите.',
+      6: 'Тонкий лёд проваливается. Переходите по одному, потом вместе: ⇄ меняет героя.', 7: 'Рычаг на острове откроет дверь ненадолго. Дальше — последний мост, потом бегом к двери.', 8: 'Буря: прыжки короче. Яма посередине — укрытие.', 9: 'Выступ в три плитки: Соль наверху держит нить.',
+      10: 'Темно: Соль, ✦ пробуждает ледяные цветы. Умбра, ✦ — пройти врата теней.', 11: 'Рычаг, потом бегом: лёд, ветер, шипы — дверь закроется.', 12: 'Поднимайтесь к алтарю.', 13: 'Подойдите к алтарю вместе.', 14: 'Свет зовёт выше — на башню.' } };
+}
+LEVELS[2] = buildLevel3;
+
+// ═════════════════════════════ THEME: the frozen sky ═════════════════════════════
+Object.assign(ZONES, {
+  S1: { void: '#120c2c', dark: '#1b1642', rock: '#3a356c', rim: '#eadcff', rimD: '#7a68c0', accent: '#ff9ad0', amb: '#6c609e', haze: '#9a4aa8' },   // dusk-violet cliffs
+  S2: { void: '#0a1832', dark: '#11264c', rock: '#2d4c86', rim: '#e8f8ff', rimD: '#6aa4e0', accent: '#8ff0ff', amb: '#6e88b8', haze: '#3f78c8' },   // icy blue-white
+  S4: { void: '#0c1226', dark: '#141c38', rock: '#2a3a68', rim: '#d8e8ff', rimD: '#5a78b8', accent: '#b8d8ff', amb: '#566a98', haze: '#6a88c0' },   // storm
+  S5: { void: '#0a1630', dark: '#0f2040', rock: '#28446e', rim: '#a8f0e8', rimD: '#4a8aa8', accent: '#7affd8', amb: '#4a6694', haze: '#2a8a9a' },   // frozen ruins (darker, teal)
+  S3: { void: '#170f44', dark: '#1f1a5c', rock: '#473e90', rim: '#fff0fb', rimD: '#a490e8', accent: '#86ffd8', amb: '#8c84c8', haze: '#c060c8' },   // aurora summit
+});
+ZONE_SETS.sky = { keys: [[180, 'S1'], [134, 'S1'], [118, 'S2'], [94, 'S2'], [88, 'S4'], [74, 'S4'], [70, 'S5'], [58, 'S5'], [52, 'S3'], [0, 'S3']],
+  style: { S1: 'sky', S2: 'sky', S3: 'sky', S4: 'sky', S5: 'sky' } };
+SKINS.sky = { plank: ['#14243e', '#f0faff', '#8aa4cc', '#3e5688', '#2c4068'], door: ['#0c1630', '#2a4a86', '#8ac4f0', '#14284e'], lift: ['#14243e', '#f0faff', '#6a88b8', '#34507e'], glyph: '#ff8aa8' };
+
+function skyBg(o, kind) {
+  const { far, arch, mid, fg, fgb, z, S, rnd, R, mix } = o; const TAU = Math.PI * 2;
+  const wrap = (fn) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) fn(dx, dy); };
+  let c = far.getContext('2d');
+  for (let i = 0; i < 8; i++) { const x = rnd() * S, y = rnd() * S, r = 70 + rnd() * 120; wrap((dx, dy) => { const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); g.addColorStop(0, z.haze + (kind === 'storm' ? '3a' : '55')); g.addColorStop(1, z.haze + '00'); c.fillStyle = g; c.fillRect(x + dx - r, y + dy - r, r * 2, r * 2); }); }
+  const stars = kind === 'storm' ? 14 : kind === 'ruins' ? 30 : 70;
+  for (let i = 0; i < stars; i++) { const x = (rnd() * S) | 0, y = (rnd() * S) | 0; R(c, x, y, 1, 1, rnd() < 0.3 ? '#ffffff' : mix(z.rim, z.haze, 0.5)); if (rnd() < 0.08) { R(c, x - 1, y, 3, 1, mix(z.rim, z.void, 0.4)); R(c, x, y - 1, 1, 3, mix(z.rim, z.void, 0.4)); } }
+  if (kind === 'aurora' || kind === 'dusk') {                         // aurora curtains (strong at the summit, faint in the dusk)
+    const bands = kind === 'aurora' ? 3 : 1;
+    for (let b = 0; b < bands; b++) { const k1 = 1 + b, ph = rnd() * TAU, base = 90 + b * 110 + rnd() * 40, amp = 26 + rnd() * 20, col = [z.accent, '#ff9ae0', '#9ab8ff'][b % 3];
+      for (let x = 0; x < S; x += 2) { const y0 = base + Math.sin(x / S * TAU * k1 + ph) * amp + Math.sin(x / S * TAU * (k1 + 2) + ph * 2) * 8, len = 90 + Math.sin(x / S * TAU * (k1 + 1) + ph) * 30;
+        for (let q = 0; q < 12; q++) { c.globalAlpha = (kind === 'aurora' ? 0.2 : 0.09) * (1 - q / 12) * (0.6 + 0.4 * Math.sin(x * 0.13 + b)); R(c, x, y0 + q * (len / 12), 2, len / 12 + 1, col); } } }
+    c.globalAlpha = 1; }
+  const ridge = (ctx, base, amp, k, col, cap, seed) => { const ph = [rnd() * TAU, rnd() * TAU, rnd() * TAU];
+    for (let x = 0; x < S; x++) { const a = x / S * TAU; const y = Math.round(base - Math.abs(Math.sin(a * k + ph[0])) * amp - Math.sin(a * (k * 2 + 1) + ph[1]) * amp * 0.25 - Math.sin(a * (k * 3 + 2) + ph[2]) * amp * 0.1);
+      R(ctx, x, y, 1, S - y, col); const h = 3 + Math.round(amp * 0.07 * (1 + Math.sin(a * 7 + seed))); R(ctx, x, y, 1, h, cap); R(ctx, x, y + h, 1, 1, mix(cap, col, 0.5)); } };
+  ridge(c, 430, 150, 3, mix(z.void, z.haze, 0.28), mix(z.haze, z.rim, 0.5), 1);
+  ridge(c, 500, 110, 4, mix(z.void, z.rock, 0.5), mix(z.rock, z.rim, 0.6), 4);
+  // arch layer: frozen ruins, crystal spires, broken colonnades (silhouettes with one bright edge)
+  c = arch.getContext('2d'); const acol = mix(z.void, z.rock, kind === 'ruins' ? 0.7 : 0.5), alit = mix(acol, z.rim, 0.4);
+  for (let i = 0; i < 5; i++) {
+    const cx = (i * 104 + rnd() * 50) | 0, h = 80 + (rnd() * 150 | 0), w = 12 + (rnd() * 14 | 0), by = 100 + (rnd() * 360 | 0);
+    wrap((dx, dy) => { if (dy) return; for (let k = 0; k < h; k++) { const ww = kind === 'ruins' ? w : Math.max(2, Math.round(w * (1 - k / h * 0.9))); R(c, cx + dx - (ww >> 1), by - k, ww, 1, acol); R(c, cx + dx - (ww >> 1), by - k, 1, 1, alit); } if (kind === 'ruins') { R(c, cx + dx - (w >> 1) - 3, by - h - 3, w + 6, 4, acol); R(c, cx + dx - (w >> 1) - 3, by - h - 3, w + 6, 1, alit); } });
+    if (kind === 'ruins' && i % 2 === 0) { const r = 32 + (rnd() * 16 | 0); for (let a = 0; a <= 180; a += 3) { const rad = a * Math.PI / 180; wrap((dx, dy) => { if (dy) return; R(c, cx + r + dx - Math.cos(rad) * r, by - h - 3 - Math.sin(rad) * r * 0.8, 3, 3, a % 9 === 0 ? alit : acol); }); } }
+  }
+  for (let i = 0; i < 14; i++) { const x = rnd() * S, y = rnd() * S, sz = 2 + (rnd() * 3 | 0); wrap((dx, dy) => { R(c, x + dx, y + dy, sz, sz, z.accent); R(c, x + dx - 1, y + dy - 1, sz + 2, sz + 2, mix(acol, z.accent, 0.22)); }); }
+  // mid: low-contrast jagged ice, drifting snow dots
+  c = mid.getContext('2d'); const mcol = mix(z.dark, z.void, 0.35), mlit = mix(mcol, z.rimD, 0.35);
+  for (let i = 0; i < 9; i++) { const x = rnd() * S, h = 50 + rnd() * 120, w = 8 + rnd() * 16, y0 = rnd() < 0.5 ? 0 : S, dir = y0 === 0 ? 1 : -1;
+    wrap((dx, dy) => { if (dy) return; for (let k = 0; k < h; k++) { const ww = Math.max(1, Math.round(w * (1 - k / h))); R(c, x + dx - ww / 2, y0 + dir * k - (dir < 0 ? 1 : 0), ww, 1, mcol); R(c, x + dx - ww / 2, y0 + dir * k - (dir < 0 ? 1 : 0), 1, 1, mlit); } }); }
+  const flakes = kind === 'storm' ? 150 : 70;
+  for (let i = 0; i < flakes; i++) { const x = rnd() * S, y = rnd() * S; c.globalAlpha = 0.25 + rnd() * 0.3; if (kind === 'storm') R(c, x, y, 3 + (rnd() * 4 | 0), 1, '#e8f4ff'); else R(c, x, y, 1, 1, '#f4faff'); } c.globalAlpha = 1;
+  // foreground: icicles from the top, snow drifts at the bottom
+  c = fg.getContext('2d'); const fcol = kind === 'aurora' ? '#0a0626' : '#060b1c';
+  for (let i = 0; i < 16; i++) { const x = rnd() * S, len = 16 + rnd() * 60, w = 6 + rnd() * 12; for (let k = 0; k < len; k++) { const ww = Math.max(1, Math.round(w * (1 - k / len))); for (const dx of [-S, 0, S]) R(c, x + dx - ww / 2, k, ww, 1, fcol); } }
+  for (let x = 0; x < S; x += 4) R(c, x, 0, 4, 2 + Math.round(o.hash2(x, 1, 9) * 5), fcol);
+  c = fgb.getContext('2d');
+  for (let i = 0; i < 8; i++) { const x = rnd() * S, h = 10 + rnd() * 22, w = 60 + rnd() * 90; for (let k = 0; k < h; k++) { const ww = Math.round(w * Math.sqrt(1 - ((h - k) / h) ** 2)); for (const dx of [-S, 0, S]) R(c, x + dx - ww / 2, 80 - h + k, ww, 1, fcol); } }
+}
+BG_THEMES.S1 = (o) => skyBg(o, 'dusk'); BG_THEMES.S2 = (o) => skyBg(o, 'ice'); BG_THEMES.S4 = (o) => skyBg(o, 'storm'); BG_THEMES.S5 = (o) => skyBg(o, 'ruins'); BG_THEMES.S3 = (o) => skyBg(o, 'aurora');
+
+// frost on the rock: bright rims get a snow crust, deep rock gets faint cold strata
+TILE_TEX.sky = (col, X, Y, depth, e, top, z, nv, t) => {
+  if (e < 3.5) { const k = (3.5 - e) / 3.5 * (top ? 0.5 : 0.2); col = mix2(col, [236, 246, 255], k); if (hash2(X, Y, 91) < 0.018) col = [255, 255, 255]; return col; }
+  if (depth > 5 && (((Y >> 2) + (X >> 5)) % 7 === 0)) return mix2(col, z.rimD, 0.1);
+};
+PROP_STYLES.sky = (h, tx, ty, t, r) => {
+  const { ctx, R, mix, T, free, zc, lv } = h; const solid = t === T_ROCK || t === T_ICE || t === T_BRICK;
+  if (!solid) return;
+  const fx = tx * TS, fy = ty * TS;
+  if (T(tx, ty - 1) === T_AIR && free(tx, ty - 1) && T(tx - 1, ty - 1) !== T_SPIKE && T(tx + 1, ty - 1) !== T_SPIKE && t !== T_BRICK) {
+    if (t === T_ROCK && r < 0.5) { // snow drift on the floor (never taller than 3 px, so edges stay readable)
+      const mw = 6 + ((r * 28) | 0) % 8, mx = fx + 1 + ((r * 97) | 0) % (14 - mw + 1); const sh = mix('#c4d4f4', zc.rimD, 0.3);
+      for (let k = 0; k < 3; k++) R(ctx, mx + k * 2, fy - 1 - k, mw - k * 4 > 1 ? mw - k * 4 : 2, 1, k === 2 ? '#ffffff' : '#e4eeff'); R(ctx, mx, fy - 1, mw, 1, sh); R(ctx, mx + 1, fy - 1, mw - 2, 1, '#dfeaff');
+    }
+    if (r > 0.9 && r < 0.935 && t === T_ROCK) { // ice crystals: little glowing shards
+      const n = 2 + ((r * 100) | 0) % 2;
+      for (let k = 0; k < n; k++) { const bx = fx + 4 + k * 4, ht = 5 + ((k * 3 + tx) % 5); for (let q = 0; q < ht; q++) { const w = q > ht - 3 ? 1 : 2; R(ctx, bx, fy - 1 - q, w, 1, q === ht - 1 ? '#ffffff' : mix(zc.accent, '#ffffff', q / ht * 0.7)); } R(ctx, bx, fy - 1, 1, ht - 1, mix(zc.accent, '#000000', 0.2)); }
+      lv.decor.push({ x: fx + 8, y: fy - 6, col: zc.accent, glow: 1 });
+    }
+    if (r > 0.6 && r < 0.64 && ty < 72 && ty > 56 && t === T_ROCK) { // broken frozen column stub (ruins)
+      const hh = 7 + ((r * 1000) | 0) % 8, bx = fx + 4; R(ctx, bx, fy - hh, 8, hh, '#0c1a36'); R(ctx, bx + 1, fy - hh, 6, hh, mix(zc.rock, zc.rim, 0.15)); R(ctx, bx + 1, fy - hh, 6, 1, zc.rim); R(ctx, bx + 5, fy - hh + 2, 1, hh - 2, mix(zc.rock, '#000000', 0.3)); R(ctx, bx + 2, fy - hh - 1, 2, 1, zc.rimD);
+    }
+  }
+  if (T(tx, ty + 1) === T_AIR && free(tx, ty + 1) && ty + 1 < 178 && t !== T_BRICK && r > 0.55 && r < 0.66) { // long hanging icicle
+    const ln = 9 + ((r * 1000) | 0) % 12, x0 = fx + 4 + ((r * 77) | 0) % 8;
+    for (let k = 0; k < ln; k++) { const w = Math.max(1, 3 - ((k * 3 / ln) | 0)); R(ctx, x0, fy + TS + k, w, 1, k > ln - 3 ? '#ffffff' : mix('#dff4ff', zc.rimD, k / ln * 0.7)); }
+  }
+};
+
+// ═════════════════════════════ STORY: the truth ═════════════════════════════
+Object.assign(STORY_DATA.memories, {
+  m7: { chapter: 3, title: 'Раскол', scene: 'skySplit', line: 'Сердце раскололось надвое. Но между половинками осталась тонкая нить.' },
+  m8: { chapter: 3, title: 'Хранитель', scene: 'skyKeeper', line: 'Кто-то высокий и добрый завязал нить — пока мир гас.' },
+  m9: { chapter: 3, title: 'Два голоса', scene: 'skyVoices', line: '«Если мы разделимся, мир будет жить». — «Тогда мы найдём друг друга».' },
+});
+Object.assign(STORY_DATA.chapters[2], {
+  relics: { r1: 'm7', r2: 'm8', r3: 'm9' },
+  after: {
+    m7: [{ a: 'emote', who: 'both', kind: 'look', dur: 1.6 }, { a: 'bubble', who: 'sol', icon: '?', dur: 1.4 }, { a: 'wait', dur: 0.5 }, { a: 'bubble', who: 'umbra', icon: 'dots', dur: 1.6 }, { a: 'sub', text: 'Две половины. И нить между ними.', dur: 3 }],
+    m8: [{ a: 'emote', who: 'umbra', kind: 'worry', dur: 1.4 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.2 }, { a: 'wait', dur: 0.8 }, { a: 'emote', who: 'umbra', kind: 'look', dur: 1.6 }, { a: 'sub', text: 'Кто-то завязал её для нас.', dur: 3 }],
+    m9: [{ a: 'hug', dur: 1.8 }, { a: 'sub', text: 'Мы сами так решили?', dur: 3 }],
+  },
+  beats: [
+    { id: 'intro3', on: { type: 'begin' }, steps: [
+      { a: 'wait', dur: 0.9 }, { a: 'card', title: 'ГЛАВА III', sub: 'Замёрзшее небо', dur: 3.6 }, { a: 'sub', text: 'Лес остался внизу. Здесь — лёд и небо.', dur: 3.2 },
+      { a: 'wait', dur: 2.6 }, { a: 'emote', who: 'umbra', kind: 'worry', dur: 1.6 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.4 }, { a: 'wait', dur: 1 },
+      { a: 'bubble', who: 'sol', icon: 'spark', dur: 1.4 }, { a: 'sub', text: 'Свет там, на вершине. Идём.', dur: 3 } ] },
+    { id: 'ice3', on: { zone: [14, 166, 21, 171] }, steps: [{ a: 'bubble', who: 'sol', icon: '!', dur: 1.2 }, { a: 'wait', dur: 0.4 }, { a: 'emote', who: 'umbra', kind: 'worry', dur: 1.2 }, { a: 'sub', text: 'Лёд не держит шаг. Зато нить держит нас.', dur: 3.2 }] },
+    { id: 'wind3', on: { zone: [56, 150, 59, 158] }, steps: [{ a: 'bubble', who: 'sol', icon: 'up', dur: 1.4 }, { a: 'emote', who: 'both', kind: 'joy', dur: 1 }, { a: 'sub', text: 'Ветер идёт вверх. Небо само нас поднимает.', dur: 3.4 }] },
+    { id: 'tail3', on: { zone: [39, 126, 43, 134] }, steps: [{ a: 'bubble', who: 'umbra', icon: '!', dur: 1.2 }, { a: 'sub', text: 'Тёплый поток держит. Прыгай — он донесёт.', dur: 3 }] },
+    { id: 'respawn3', on: { type: 'respawn' }, steps: [{ a: 'wait', dur: 0.4 }, { a: 'emote', who: 'both', kind: 'worry', dur: 1 }, { a: 'sub', text: 'Лёд не злится. Он просто скользит.', dur: 2.8 }] },
+    { id: 'thaw3', on: { type: 'lever', ch: 'thaw' }, steps: [{ a: 'bubble', who: 'sol', icon: '!', dur: 1 }, { a: 'sub', text: 'Скорее — пока дверь не замёрзла!', dur: 2.6 }] },
+    { id: 'huddle3', on: { zone: [28, 85, 31, 86] }, steps: [
+      { a: 'wait', dur: 0.6 }, { a: 'lock', dur: 11 }, { a: 'zoom', z: 1.25 }, { a: 'emote', who: 'both', kind: 'sit', dur: 7.5 },
+      { a: 'sub', text: 'Холодно. Иди ближе.', dur: 2.6 }, { a: 'wait', dur: 2.8 }, { a: 'boost', v: 0.7, dur: 5 }, { a: 'bubble', who: 'sol', icon: 'spark', dur: 1.8 },
+      { a: 'sub', text: 'Свет Соль греет. Умбра перестаёт дрожать.', dur: 3.4 }, { a: 'wait', dur: 3.6 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.8 },
+      { a: 'sub', text: 'Метель стихает. Они молчат — и им не страшно.', dur: 3.6 }, { a: 'wait', dur: 1.6 }, { a: 'zoom', z: 1 } ] },
+    { id: 'rune3', on: { type: 'lever', ch: 'rune8' }, steps: [{ a: 'sub', text: 'Тень открыла путь для света.', dur: 2.8 }] },
+    { id: 'altar3', on: { zone: [26, 30, 38, 35] }, steps: [
+      { a: 'wait', dur: 0.5 }, { a: 'lock', dur: 19 }, { a: 'zoom', z: 1.3 }, { a: 'boost', v: 1.3, dur: 9 }, { a: 'emote', who: 'both', kind: 'look', dur: 2.6 },
+      { a: 'sub', text: 'Лёд помнит. Смотри.', dur: 2.6 }, { a: 'wait', dur: 3.2 },
+      { a: 'sub', text: 'Сердце мира было одним.', dur: 3 }, { a: 'wait', dur: 3.4 },
+      { a: 'sub', text: 'Соль взяла свет. Умбра — память и тьму.', dur: 3.6 }, { a: 'wait', dur: 3.8 },
+      { a: 'emote', who: 'umbra', kind: 'worry', dur: 2 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.6 }, { a: 'wait', dur: 1.8 },
+      { a: 'sub', text: 'Я не тьма? Я — то, что помнит?', dur: 3.2 }, { a: 'wait', dur: 3.4 },
+      { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.8 }, { a: 'emote', who: 'umbra', kind: 'look', dur: 2 },
+      { a: 'sub', text: 'Нас разделили, чтобы спасти. Мы — одно.', dur: 3.6 }, { a: 'wait', dur: 1.8 }, { a: 'hug', dur: 2.8 }, { a: 'wait', dur: 1.2 }, { a: 'zoom', z: 1 }, { a: 'lock', dur: 0.1 } ] },
+    { id: 'win3', on: { type: 'win' }, steps: [
+      { a: 'sub', text: 'Мы были одним. Мы будем вместе.', dur: 4 }, { a: 'hug', dur: 2.6 }, { a: 'card', title: 'КОНЕЦ ГЛАВЫ III · ДАЛЕЕ', sub: 'Город над облаками', dur: 4.2, tail: 'Глава IV' } ] },
+  ],
+});
+
+// memory vignettes (192×108 canvas; the base scene already paints a night sky with stars)
+MEMORY_SCENES.skySplit = (c, t, h) => {
+  const { P, circ, glow } = h;
+  for (let i = 0; i < 3; i++) { c.fillStyle = ['#161032', '#1c1640', '#0e0a24'][i]; c.beginPath(); c.moveTo(0, 108); for (let x = 0; x <= 192; x += 6) c.lineTo(x, 84 + i * 6 - Math.abs(Math.sin(x * 0.045 + i * 2)) * (22 - i * 4)); c.lineTo(192, 108); c.fill(); }
+  const k = clamp((t - 2) / 5, 0, 1), sep = smooth(k) * 62, cy = 40 - Math.sin(k * Math.PI) * 10, xl = 96 - sep, xr = 96 + sep;
+  glow(96, 40, 70 + sep, '#ffd98a', 0.45 * (1 - k) + 0.1); glow(xl, cy, 36, '#ffd98a', 0.7); glow(xr, cy, 36, '#8a6aff', 0.7);
+  if (k < 0.02) { const r = 12 + Math.sin(t * 3) * 1; circ(96, 40, r + 2, '#ffb347'); circ(96, 40, r, '#ffe9a0'); circ(96, 40, r - 5, '#fffbe8'); }
+  else { circ(xl, cy, 9, '#ffb347'); circ(xl, cy, 7, '#ffe9a0'); circ(xl - 1, cy - 1, 3, '#fffbe8'); circ(xr, cy, 9, '#5a34b8'); circ(xr, cy, 7, '#9a63ff'); circ(xr + 1, cy - 1, 3, '#d8c8ff');
+    const a = clamp((t - 2.5) / 2, 0, 1); for (let i = 0; i <= 48; i++) { const s = i / 48, x = xl + (xr - xl) * s, y = cy + Math.sin(s * Math.PI) * (6 + (1 - k) * 4) + 1; c.globalAlpha = a * (0.45 + 0.55 * Math.sin(s * Math.PI)); P(x, y, 1, 1, i % 2 ? '#ffd98a' : '#c8b8ff'); c.globalAlpha = 1; } }
+  for (let i = 0; i < 16; i++) { const px = 96 + Math.sin(t * 0.8 + i * 1.7) * (20 + sep * 0.8), py = 40 + Math.cos(t * 0.6 + i) * 18; P(px, py, 1, 1, i % 2 ? '#ffe9a0' : '#b99cff'); }
+};
+MEMORY_SCENES.skyKeeper = (c, t, h) => {
+  const { P, circ, glow, cre, ground } = h; ground();
+  const dim = clamp(t / 7, 0, 1); c.globalAlpha = dim * 0.55; P(0, 0, 192, 92, '#05010a'); c.globalAlpha = 1;
+  const kx = 96, tie = 0.5 + 0.5 * Math.sin(t * 2.2);
+  for (let y = 36; y < 92; y++) { const w = 7 + Math.round((y - 36) * 0.18); P(kx - (w >> 1), y, w, 1, y % 9 === 0 ? '#2a1c4c' : '#0d0820'); P(kx - (w >> 1), y, 1, 1, '#4a3a7a'); }
+  circ(kx, 31, 6, '#0d0820'); circ(kx, 31, 4, '#18102e'); P(kx - 2, 30, 1, 1, '#ffd98a'); P(kx + 1, 30, 1, 1, '#ffd98a');
+  P(kx - 12, 56, 12, 2, '#0d0820'); P(kx, 56, 12, 2, '#0d0820');   // arms
+  glow(kx - 12, 56, 22, '#ffd98a', 0.45 + 0.25 * tie); glow(kx + 12, 56, 22, '#b9a0ff', 0.45 + 0.25 * tie);
+  const th = (x0, y0, x1, y1, col) => { for (let i = 0; i <= 40; i++) { const s = i / 40; P(x0 + (x1 - x0) * s, y0 + (y1 - y0) * s + Math.sin(s * Math.PI) * 9, 1, 1, col); } };
+  th(kx - 12, 57, 26, 86, '#ffd98a'); th(kx + 12, 57, 166, 86, '#c8b8ff');
+  cre('sol', 26, 92, 1, -1); cre('umbra', 166, 92, -1, -1);
+  for (let i = 0; i < 14; i++) P(kx + Math.sin(t * 0.7 + i * 2) * 36, 20 + ((t * 8 + i * 13) % 60), 1, 1, '#e8f0ff');
+};
+MEMORY_SCENES.skyVoices = (c, t, h) => {
+  const { P, circ, glow, ground } = h; ground();
+  P(0, 92, 192, 2, '#2a3a6a'); for (let i = 0; i < 30; i++) P((i * 47) % 192, 92 + (i * 13) % 3, 2, 1, '#6a88c8');
+  const a = t % 6 < 3, p = (t % 3) / 3, xl = 56, xr = 136, y = 54 + Math.sin(t * 1.6) * 2;
+  glow(xl, y, 46, '#ffd98a', a ? 0.75 : 0.35); glow(xr, y, 46, '#8a6aff', a ? 0.35 : 0.75);
+  circ(xl, y, 10, '#ffb347'); circ(xl, y, 8, '#ffe9a0'); circ(xr, y, 10, '#5a34b8'); circ(xr, y, 8, '#9a63ff');
+  const sx = a ? xl : xr, col = a ? '#ffe9a0' : '#b99cff'; for (let r = 0; r < 3; r++) { const rr = 12 + (p * 30 + r * 10) % 30; c.globalAlpha = clamp(1 - rr / 42, 0, 1) * 0.7; for (let i = 0; i < 36; i++) { const an = i / 36 * 6.283; P(sx + Math.cos(an) * rr, y + Math.sin(an) * rr, 1, 1, col); } c.globalAlpha = 1; }
+  for (let i = 0; i <= 60; i++) { const s = i / 60; P(xl + 12 + (xr - xl - 24) * s, y + Math.sin(s * Math.PI) * 6, 1, 1, i % 2 ? '#ffd98a' : '#c8b8ff'); }
+};
+
+// ── 14_ch4_city.js
+// THREADBOUND — Chapter IV: «Город над облаками» (The City Above the Clouds)
+// Mechanics: auto movers → saws & presses → synchronized plates → thread resonators → all combined in the Hall of the Split.
+// Everything for chapter 4 lives in this file (level, theme, story). Global names are prefixed with c4 / ch4.
+
+function buildLevel4() {
+  const W = 64, H = 176;
+  const tiles = new Uint8Array(W * H).fill(T_ROCK);
+  const ents = [];
+  const set = (x, y, v) => { if (x >= 0 && y >= 0 && x < W && y < H) tiles[y * W + x] = v; };
+  const fill = (x1, y1, x2, y2, v) => { for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) set(x, y, v); };
+  const air = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_AIR);
+  const rock = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ROCK);
+  const brick = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_BRICK);
+  const plat = (x, y, w) => fill(x, y, x + w - 1, y, T_PLAT);
+  const spikes = (x1, y, x2) => fill(x1, y, x2, y, T_SPIKE);
+  const illu = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ILLU);
+  const E = (o) => { ents.push(o); return o; };
+  const zig = (xL, xR, w, yTop, yBot, startRight) => { // zig-zag plank stairs, 2 rows apart, going UP from yBot to yTop
+    let i = 0; for (let y = yBot; y >= yTop; y -= 2, i++) plat(((i % 2 === 0) === !startRight) ? xL : xR, y, w);
+  };
+
+  // ═════════ C1 · THE BROKEN BRIDGE (floor 170) — first auto mover ═════════
+  air(2, 160, 61, 169); brick(2, 170, 61, 170);
+  air(14, 170, 15, 171); spikes(14, 172, 15);                     // a small gap: warm-up jump
+  air(24, 170, 33, 173); spikes(24, 174, 33);                     // the chasm the bridge once crossed
+  E({ t: 'sign', x: 9, y: 169, text: 'Город над облаками. Мост обрушился — но платформы ещё ходят сами' });
+  E({ t: 'shard', x: 14.5, y: 166, id: 's1' });
+  E({ t: 'cp', x: 19, y: 169, id: 1 });
+  E({ t: 'sign', x: 22, y: 169, text: 'Дождись платформы, встаньте на неё оба — и не прыгайте раньше времени' });
+  E({ t: 'lift', x: 24, y: 170, w: 4, x2: 30, y2: 170, auto: true, speed: 44, pause: 1.8 });   // MOVER 1 (horizontal)
+  E({ t: 'shard', x: 28, y: 166, id: 's2' });
+  E({ t: 'mural', x: 38, y: 169, text: 'Город над облаками жил светом Сердца мира. Он горел — пока не пришла Тишина.' });
+  // ═════════ C2 · LIFT SHAFT (170 → 154) — vertical movers ═════════
+  brick(48, 162, 57, 163);                                         // landing slab
+  air(44, 150, 57, 161);
+  brick(48, 154, 57, 155);                                         // upper landing (nook with a shard)
+  rock(58, 150, 61, 158);
+  E({ t: 'lift', x: 58, y: 170, w: 4, x2: 58, y2: 162, auto: true, oneway: true, speed: 40, pause: 1.8 });   // V1
+  E({ t: 'lift', x: 44, y: 162, w: 4, x2: 44, y2: 154, auto: true, oneway: true, speed: 40, pause: 1.8 });   // V2
+  E({ t: 'sign', x: 53, y: 169, text: 'Лифты ходят вверх и вниз. Заходи, когда платформа рядом' });
+  E({ t: 'cp', x: 52, y: 161, id: 2 });
+  E({ t: 'shard', x: 52, y: 152, id: 's3' });
+  // ═════════ C3 · THE SAW GALLERY (floor 154) — first saws ═════════
+  air(3, 134, 13, 153); air(4, 149, 57, 153);
+  E({ t: 'cp', x: 41, y: 153, id: 3 });
+  E({ t: 'sign', x: 39, y: 153, text: 'Лезвия ходят вверх и вниз. Дождись, пока оно поднимется, и пройди под ним' });
+  E({ t: 'saw', x: 34, y: 153, x2: 34, y2: 151, speed: 16, phase: 0 });
+  E({ t: 'saw', x: 27, y: 153, x2: 27, y2: 151, speed: 16, phase: 1 });
+  E({ t: 'saw', x: 20, y: 153, x2: 20, y2: 151, speed: 20, phase: 0.5 });
+  E({ t: 'shard', x: 30.5, y: 150, id: 's4' });
+  E({ t: 'mural', x: 16, y: 153, text: 'Хранители построили город вокруг Сердца. Каждый механизм — его пульс.' });
+  E({ t: 'lift', x: 4, y: 154, w: 4, x2: 10, y2: 139, auto: true, speed: 56, pause: 1.4 });                // MOVER (diagonal)
+  // ═════════ C4 · THE PRESS HALL (floor 139) — presses ═════════
+  air(14, 134, 57, 138); air(48, 119, 57, 138);
+  E({ t: 'cp', x: 16, y: 138, id: 4 });
+  E({ t: 'sign', x: 18, y: 138, text: 'Поршень сперва вздрагивает и краснеет — потом бьёт. Иди, когда он поднят' });
+  E({ t: 'press', x: 22, y: 134, w: 3, h: 1, drop: 4, period: 4.4, phase: 0 });
+  E({ t: 'press', x: 31, y: 134, w: 3, h: 1, drop: 4, period: 4.4, phase: 0.33 });
+  E({ t: 'press', x: 40, y: 134, w: 3, h: 1, drop: 4, period: 4.4, phase: 0.66 });
+  E({ t: 'shard', x: 32.5, y: 137, id: 's5' });
+  zig(49, 53, 3, 125, 137, false);
+  plat(53, 131, 5);                                                // reaches the secret alcove floor
+  air(58, 128, 61, 130); illu(58, 128, 58, 130);                   // SECRET 1: illusion wall (crack + Sol's pulse)
+  E({ t: 'relic', x: 60, y: 130, id: 'r1', text: 'Город пел. Каждый дом — одну ноту. Все вместе — одно сердце.' });
+  // ═════════ C5 · THE TWIN KEYS (floor 124) — synchronized plates ═════════
+  air(4, 119, 47, 123);
+  E({ t: 'cp', x: 47, y: 123, id: 5 });
+  E({ t: 'sign', x: 45, y: 123, text: 'Две плиты — одна дверь. Умбра ждёт на плите (◉), Соль встаёт на другую и идёт в проём' });
+  E({ t: 'plate', x: 46, y: 123, ch: 'keys', all: true });
+  E({ t: 'plate', x: 42, y: 123, ch: 'keys', all: true });
+  E({ t: 'door', x: 41, y: 119, w: 1, h: 5, ch: 'keys' });
+  E({ t: 'lever', x: 40, y: 123, ch: 'keys', mode: 'latch' });
+  E({ t: 'sign', x: 38, y: 123, text: 'Рычаг откроет дверь насовсем — для обоих' });
+  E({ t: 'mural', x: 28, y: 123, text: 'Они не бежали. Хранители стояли у Сердца до самого конца.' });
+  E({ t: 'shard', x: 24, y: 121, id: 's6' });
+  E({ t: 'lift', x: 5, y: 124, w: 4, x2: 5, y2: 109, auto: true, oneway: true, speed: 44, pause: 2.2 });    // elevator up
+  // ═════════ C6 · THE FOUNDRY RUN (floor 109) — timed lever ═════════
+  air(4, 104, 8, 123); air(9, 104, 57, 108);
+  air(28, 109, 29, 110); spikes(28, 111, 29);
+  rock(37, 107, 38, 108);
+  E({ t: 'cp', x: 11, y: 108, id: 6 });
+  E({ t: 'sign', x: 12, y: 108, text: 'Рычаг держит дверь открытой несколько секунд. Беги к ней — вдвоём' });
+  E({ t: 'lever', x: 14, y: 108, ch: 'foundry', mode: 'timed', time: 11 });
+  E({ t: 'door', x: 47, y: 104, w: 1, h: 5, ch: 'foundry' });
+  plat(26, 106, 4);
+  E({ t: 'shard', x: 28, y: 105, id: 's7' });
+  E({ t: 'mural', x: 20, y: 108, text: 'Горн не гас тысячу лет. Теперь его огонь — память о тепле.' });
+  air(49, 89, 57, 108);
+  zig(50, 54, 3, 95, 107, false);
+  // ═════════ C7 · THE RESONATOR SHAFT (floor 94) — thread sensor ═════════
+  air(22, 89, 48, 93); air(14, 76, 21, 93); air(4, 89, 13, 93);
+  E({ t: 'cp', x: 44, y: 93, id: 7 });
+  E({ t: 'sign', x: 26, y: 93, text: 'Резонатор. Встаньте по РАЗНЫЕ стороны колонны — нить зазвучит, и платформа поднимется' });
+  E({ t: 'sensor', x: 17, y: 77, w: 2, h: 17, ch: 'res1' });
+  E({ t: 'lift', x: 14, y: 94, w: 8, x2: 14, y2: 79, ch: 'res1', speed: 40, pause: 4 });
+  E({ t: 'gate', x: 12, y: 89, w: 1, h: 5 });                      // SECRET 2: shadow gate (Umbra's shade)
+  E({ t: 'relic', x: 7, y: 93, id: 'r2', text: 'Хранители пели над Сердцем и плакали. Они знали, что делают.' });
+  E({ t: 'shard', x: 40, y: 91, id: 's8' });
+  // ═════════ C8 · THE GEAR GAUNTLET (floor 79) — mover + saws ═════════
+  air(14, 74, 57, 78);
+  air(30, 79, 45, 82); spikes(30, 83, 45);
+  E({ t: 'cp', x: 24, y: 78, id: 8 });
+  E({ t: 'lift', x: 30, y: 79, w: 4, x2: 42, y2: 79, auto: true, speed: 46, pause: 1.8 });
+  E({ t: 'shard', x: 38, y: 75, id: 's9' });
+  E({ t: 'cp', x: 47, y: 78, id: 9 });
+  E({ t: 'saw', x: 50, y: 78, x2: 50, y2: 76, speed: 30, phase: 0 });
+  E({ t: 'saw', x: 54, y: 78, x2: 54, y2: 76, speed: 30, phase: 1 });
+  E({ t: 'shard', x: 52, y: 77, id: 's10' });
+  E({ t: 'sign', x: 48, y: 78, text: 'Лезвия быстрее. Между ними есть тихое место — встань там и дождись' });
+  E({ t: 'lift', x: 58, y: 79, w: 4, x2: 58, y2: 64, auto: true, oneway: true, speed: 46, pause: 2 });
+  // ═════════ C9 · THE CISTERN OF LAMPS (floor 64) — dark hall, light & lanterns ═════════
+  air(15, 49, 57, 63); air(9, 59, 14, 63); air(5, 41, 8, 63);
+  E({ t: 'cp', x: 56, y: 63, id: 10 });
+  E({ t: 'mural', x: 54, y: 63, text: 'Когда пришла Тишина, Хранители не стали ждать конца.' });
+  E({ t: 'lantern', x: 50, y: 63, ch: 'lamps9', id: 'a' });
+  E({ t: 'sign', x: 52, y: 63, text: 'Темно. ✦ — импульс света Соль: зажигает фонари и проявляет скрытые ступени' });
+  E({ t: 'ghost', x: 46, y: 62, w: 3 }); E({ t: 'ghost', x: 42, y: 60, w: 3 }); E({ t: 'ghost', x: 38, y: 58, w: 3 });
+  brick(30, 56, 36, 57);
+  E({ t: 'lantern', x: 32, y: 55, ch: 'lamps9', id: 'b' });
+  E({ t: 'mural', x: 34, y: 55, text: 'Они решили сами: Сердце должно быть разделено, чтобы его не отняли.' });
+  E({ t: 'ghost', x: 26, y: 54, w: 3 }); E({ t: 'ghost', x: 22, y: 52, w: 3 });
+  brick(15, 50, 20, 51);
+  E({ t: 'lantern', x: 17, y: 49, ch: 'lamps9', id: 'c' });
+  E({ t: 'shard', x: 33, y: 53, id: 's11' });
+  E({ t: 'cp', x: 28, y: 63, id: 11 });
+  E({ t: 'door', x: 14, y: 59, w: 1, h: 5, ch: 'lamps9' });
+  E({ t: 'mural', x: 12, y: 63, text: 'Две половины. Свет — одной, память — другой. Нить — между. Найдите друг друга.' });
+  E({ t: 'cp', x: 10, y: 63, id: 12 });
+  E({ t: 'lift', x: 5, y: 64, w: 4, x2: 5, y2: 40, auto: true, oneway: true, speed: 54, pause: 2.4 });    // the great elevator
+  // ═════════ C10 · THE HALL OF THE SPLIT (floor 40, dais 26) — everything together ═════════
+  air(5, 12, 58, 39);
+  brick(9, 40, 18, 40); brick(46, 40, 58, 40);
+  air(19, 40, 45, 45); spikes(19, 46, 45);
+  E({ t: 'cp', x: 12, y: 39, id: 13 });
+  E({ t: 'lift', x: 9, y: 40, w: 4, x2: 9, y2: 27, auto: true, oneway: true, speed: 44, pause: 3.2 });     // left tower (SECRET 3)
+  brick(5, 24, 8, 25);
+  E({ t: 'relic', x: 6, y: 23, id: 'r3', text: 'Нить не рвалась. Её растянули — чтобы вы смогли дойти друг до друга.' });
+  E({ t: 'sign', x: 15, y: 39, text: 'Резонаторы ведут через пропасть. Идите вдвоём, держа нить между ними' });
+  E({ t: 'lift', x: 19, y: 40, w: 7, x2: 39, y2: 40, ch: 'res3', speed: 40, pause: 2 });                  // the thread bridge
+  [22, 26, 30, 34, 38, 42].forEach((x) => E({ t: 'sensor', x, y: 36, w: 1, h: 4, ch: 'res3' }));
+  E({ t: 'shard', x: 32, y: 36, id: 's12' });
+  E({ t: 'cp', x: 48, y: 39, id: 14 });
+  E({ t: 'lift', x: 55, y: 40, w: 4, x2: 55, y2: 26, auto: true, oneway: true, speed: 44, pause: 2.4 });  // right tower up to the dais
+  brick(29, 26, 54, 28);                                           // the dais
+  brick(36, 20, 40, 20); brick(46, 20, 50, 20);                    // beams the pistons hang from
+  E({ t: 'cp', x: 53, y: 25, id: 15 });
+  E({ t: 'sign', x: 54, y: 25, text: 'Последний путь к Сердцу. Поршни и лезвие — те же правила' });
+  E({ t: 'press', x: 47, y: 21, w: 3, h: 1, drop: 4, period: 4.4, phase: 0 });
+  E({ t: 'saw', x: 42, y: 25, x2: 42, y2: 23, speed: 30, phase: 0 });
+  E({ t: 'press', x: 37, y: 21, w: 3, h: 1, drop: 4, period: 4.4, phase: 0.5 });
+  E({ t: 'shard', x: 44.5, y: 23, id: 's13' });
+  brick(34, 25, 35, 25); brick(33, 23, 33, 25);                    // east step + pedestal (Umbra: floor→step→pedestal)
+  brick(29, 25, 30, 25); brick(31, 23, 31, 25);                    // west step + pedestal
+  E({ t: 'plate', x: 31, y: 22, ch: 'heart', all: true });         // a hand on each half of the Heart
+  E({ t: 'plate', x: 33, y: 22, ch: 'heart', all: true });
+  E({ t: 'exit', x: 32, y: 21 });
+
+  const start = { sol: { x: 6 * TS, y: 169 * TS }, umbra: { x: 8.5 * TS, y: 169 * TS } };
+  return { id: 4, W, H, tiles, ents, start, name: 'Город над облаками', biome: 'city', zoneSet: 'city', skin: 'city', startRow: 170, exitRow: 21,
+    links: [
+      [23, 170, 34, 170, 'mover C1'], [56, 170, 57, 162, 'lift V1'], [49, 162, 43, 154, 'lift V2'], [43, 154, 48, 154, 'V2 to nook'],
+      [8, 154, 14, 139, 'diagonal lift'], [9, 124, 9, 109, 'elevator C5'], [22, 94, 22, 79, 'resonator lift'],
+      [29, 79, 46, 79, 'mover C8'], [57, 79, 57, 64, 'lift C8'], [9, 64, 9, 40, 'great elevator'],
+      [18, 40, 46, 40, 'thread bridge'], [54, 40, 54, 26, 'right tower'],
+    ],
+    help: {
+      0: 'Подожди платформу над пропастью и встаньте на неё оба. Ходить по ней не нужно — она сама довезёт.',
+      1: 'Лифты ходят вверх и вниз. Встань на платформу и просто жди.',
+      2: 'Лифты ходят вверх и вниз. Заходи, когда платформа рядом.',
+      3: 'Лезвие поднимается и опускается. Жди, пока оно уйдёт вверх, и быстро проходи — потом жди следующее.',
+      4: 'Поршень краснеет перед ударом. Проходи сразу после того, как он поднялся.',
+      5: 'Умбра встаёт на одну плиту и ждёт (◉). Соль — на вторую, и дальше в открытую дверь к рычагу.',
+      6: 'Рычаг открывает дверь на 11 секунд. Беги вместе с напарником; не успели — дёрни рычаг ещё раз.',
+      7: 'Умбра слева от колонны, Соль справа (или наоборот) — нить между ними должна проходить сквозь резонатор.',
+      8: 'Платформа везёт через пропасть. Не прыгай — просто жди.',
+      9: 'Проходи под лезвиями по одному и жди в тихом месте между ними.',
+      10: 'Темно. Импульс света (✦) зажигает три фонаря и проявляет ступени.',
+      11: 'Ступени исчезают через несколько секунд после импульса — повтори ✦ рядом с ними.',
+      12: 'Дверь открыта. Лифт ждёт вас.',
+      13: 'Зал Раскола. Через пропасть ведут резонаторы — идите вдвоём по платформе.',
+      14: 'Правая башня поднимет вас к Сердцу.',
+      15: 'Дойдите до двух пьедесталов: Соль на один, Умбра на другой.',
+    },
+  };
+}
+LEVELS[3] = buildLevel4;
+
+// ═════════════════════════════════════════════ THEME ═════════════════════════════════════════════
+// K1: the city's edge at dusk (navy, turquoise, sunset gold) · K2: brass workshops (warm gold, brass) · K3: the great halls (violet + gold)
+Object.assign(ZONES, {
+  K1: { void: '#080b22', dark: '#101640', rock: '#2a3874', rim: '#8aeaf4', rimD: '#4468b0', accent: '#ffc65a', amb: '#5a6aa6', haze: '#c8627e' },
+  K2: { void: '#150d0a', dark: '#22160e', rock: '#5c4020', rim: '#ffd884', rimD: '#aa7632', accent: '#5ff2e2', amb: '#7c5e3e', haze: '#c88a3a' },
+  K3: { void: '#110a2c', dark: '#1a1244', rock: '#3e3680', rim: '#ffe8a8', rimD: '#8f70c0', accent: '#b8a0ff', amb: '#6e5ea0', haze: '#9a68d0' },
+});
+ZONE_SETS.city = { keys: [[176, 'K1'], [142, 'K1'], [120, 'K2'], [84, 'K2'], [66, 'K3'], [0, 'K3']], style: { K1: 'city', K2: 'city', K3: 'city' } };
+SKINS.city = {
+  plank: ['#1a1208', '#ffe9a8', '#c8963a', '#7a5420', '#4a3414'],      // gilded boards
+  door: ['#0c0a18', '#2a2c5c', '#5058a0', '#14163a'],                  // blue stone slab with turquoise runes
+  lift: ['#0c0a14', '#ffe9a8', '#b8862e', '#5e3e16'],                  // brass platforms
+  glyph: '#5ff2e2',
+};
+// carved ashlar blocks with seams, brass plates and tiny turquoise glyphs deep inside the stone
+TILE_TEX.city = (col, X, Y, depth, e, top, z, nv, t) => {
+  if (t === T_BRICK || t === T_ICE) return;
+  let r = col[0], g = col[1], b = col[2];
+  if (e >= 2.2) {
+    const row = Y >> 3, off = (row & 1) ? 8 : 0, bx = (X + off) & 15, by = Y & 7;
+    if (by === 0 || bx === 0) { const k = e >= 3.5 ? 0.76 : 0.88; r *= k; g *= k; b *= k; }
+    else if (by === 1 && e >= 3.5) { r *= 1.07; g *= 1.07; b *= 1.08; }
+    if (e >= 4) {
+      const cell = hash2((X + off) >> 4, row, 41);
+      if (cell < 0.07) { // brass plate
+        const pl = (bx >= 2 && bx <= 13 && by >= 1 && by <= 6);
+        if (pl) { const k = 0.3; r = r * (1 - k) + z.rimD[0] * k; g = g * (1 - k) + z.rimD[1] * k; b = b * (1 - k) + z.rimD[2] * k; }
+        if ((bx === 3 || bx === 12) && (by === 2 || by === 5)) { r = Math.min(255, r + 45); g = Math.min(255, g + 40); b = Math.min(255, b + 20); }
+      } else if (cell > 0.955 && bx >= 5 && bx <= 10 && by >= 2 && by <= 5 && ((bx + by) & 1)) { // glyph
+        const k = 0.45; r = r * (1 - k) + z.accent[0] * k; g = g * (1 - k) + z.accent[1] * k; b = b * (1 - k) + z.accent[2] * k;
+      }
+    }
+  }
+  return [r, g, b];
+};
+(function () {
+  const c4Disc = (c, cx, cy, rad, col) => { c.fillStyle = col; for (let y = -rad; y <= rad; y++) { const w = Math.floor(Math.sqrt(rad * rad - y * y)); c.fillRect(Math.round(cx - w), Math.round(cy + y), w * 2 + 1, 1); } };
+  // the dormant Heart machine, drawn once into the tile layer behind the Hall (only over open air)
+  function c4DrawHeart(h) {
+    const ctx = h.ctx, cx = 520, cy = 392, rad = 150;
+    const open = (x, y) => h.open((x >> 4), (y >> 4));
+    const gold = [[0x4a, 0x30, 0x14], [0x8a, 0x5e, 0x24], [0xd8, 0xa0, 0x44], [0xff, 0xdc, 0x88]];
+    const ind = [[0x14, 0x14, 0x44], [0x2a, 0x2a, 0x78], [0x52, 0x4a, 0xb8], [0x9a, 0x8a, 0xff]];
+    const px = (x, y, col) => { if (open(x, y)) { ctx.fillStyle = col; ctx.fillRect(x, y, 1, 1); } };
+    for (let y = cy - rad; y <= cy + rad; y++) for (let x = cx - rad; x <= cx + rad; x++) {
+      const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); if (d > rad || Math.abs(dx) < 3) continue;
+      const left = dx < 0, pal = left ? gold : ind; const nx = dx / rad, ny = dy / rad;
+      let lit = 0.5 - nx * 0.28 - ny * 0.34 + (rad - d) / rad * 0.25;       // light from the upper left
+      if (!left) lit -= 0.12;
+      const ring = Math.floor(d / 13) % 2, mer = Math.abs(Math.sin(Math.atan2(dy, dx) * 7));
+      if (d > rad - 3) lit = 1.1; else if (ring === 0 && (Math.floor(d) % 13) < 1) lit -= 0.28; else if (mer < 0.05 && d > 28) lit -= 0.22;
+      const k = Math.max(0, Math.min(3, Math.floor(lit * 3.4))); let c = pal[k];
+      if (d < 14) c = left ? [0xff, 0xe8, 0xa0] : [0xb8, 0xa8, 0xff];       // dormant core glow
+      px(x, y, `rgb(${c[0]},${c[1]},${c[2]})`);
+    }
+    // conduits (turquoise) winding down both halves to the floor, a dim seam of light between them
+    for (let i = 0; i < 5; i++) for (const sd of [-1, 1]) {
+      const a0 = (-0.5 + i * 0.28) * sd; let x = cx + sd * (6 + i * 3), y = cy - rad + 18 + i * 8;
+      for (let k = 0; k < 120; k++) { x += sd * Math.sin(a0 + k * 0.05) * 1.1; y += 1.4; if (Math.hypot(x - cx, y - cy) > rad - 6) break; px(Math.round(x), Math.round(y), k % 9 === 0 ? '#c8fff8' : '#2a8c92'); }
+    }
+    for (let y = cy - rad + 4; y < cy + rad - 4; y++) { const w = Math.sqrt(Math.max(0, rad * rad - (y - cy) ** 2)); if (y % 2) px(cx, y, '#8a7a58'); }
+    // the big armature ring behind the sphere
+    for (let a = 0; a < 6.283; a += 0.004) { const rr = rad + 22; const x = Math.round(cx + Math.cos(a) * rr), y = Math.round(cy + Math.sin(a) * rr * 0.98); px(x, y, '#5a4a3a'); px(x, y - 1, '#a89870'); if ((a * 60 | 0) % 7 === 0) { px(x, y + 1, '#2a1c14'); px(x + 1, y, '#7a6a4a'); } }
+    h.lv.decor.push({ x: cx - 70, y: cy, col: '#ffcf6a', glow: 1 }, { x: cx + 70, y: cy, col: '#7a6aff', glow: 1 }, { x: cx, y: cy - 24, col: '#e8d8ff', glow: 1 });
+  }
+  PROP_STYLES.city = (h, tx, ty, t, r) => {
+    const ctx = h.ctx, R = h.R, mix = h.mix, zc = h.zc, T = h.T, lv = h.lv;
+    const st = lv._c4 || (lv._c4 = { lamp: -99, heart: false });
+    if (tx === 32 && ty === 28 && !st.heart) { st.heart = true; c4DrawHeart(h); }
+    const sol = t === T_ROCK || t === T_BRICK;
+    const x0 = tx * 16, y0 = ty * 16, zk = zoneKeyAt(ty);
+    const accent = zc.accent, rim = zc.rim;
+    const banner = zk === 'K1' ? ['#0e2a52', '#4aa8d8'] : zk === 'K2' ? ['#6a1a24', '#ffcf66'] : ['#2a1a6a', '#d8b8ff'];
+    // ── floors: broken columns, braziers, urns, rubble
+    if (sol && T(tx, ty - 1) === T_AIR && h.free(tx, ty - 1) && T(tx - 1, ty - 1) !== T_SPIKE && T(tx + 1, ty - 1) !== T_SPIKE) {
+      if (r < 0.026) { // fluted column fragment
+        const hh = 12 + Math.floor(r * 640) % 20, cxp = x0 + 4 + (tx * 3) % 5;
+        R(ctx, cxp - 1, y0 - 3, 9, 3, mix(zc.rock, '#000000', 0.35)); R(ctx, cxp - 1, y0 - 3, 9, 1, mix(zc.rimD, rim, 0.3));
+        for (let k = 0; k < hh; k++) { R(ctx, cxp, y0 - 3 - k, 7, 1, mix(zc.rock, '#000000', 0.3 + 0.1 * ((k >> 2) & 1))); R(ctx, cxp, y0 - 3 - k, 1, 1, mix(zc.rimD, rim, 0.4)); R(ctx, cxp + 2, y0 - 3 - k, 1, 1, mix(zc.rock, rim, 0.18)); R(ctx, cxp + 6, y0 - 3 - k, 1, 1, mix(zc.dark, '#000000', 0.3)); }
+        R(ctx, cxp, y0 - 3 - hh, 3, 1, mix(zc.rimD, rim, 0.5)); R(ctx, cxp + 4, y0 - 3 - hh + 1, 3, 1, mix(zc.rimD, rim, 0.3));
+      } else if (r < 0.04 && ty - st.lamp > 6 && zk !== 'K1') { // standing brazier
+        R(ctx, x0 + 6, y0 - 9, 4, 9, '#20140c'); R(ctx, x0 + 7, y0 - 9, 1, 9, '#a07a3a'); R(ctx, x0 + 4, y0 - 12, 8, 3, '#2a1a0e'); R(ctx, x0 + 5, y0 - 12, 6, 1, '#d8a84a'); R(ctx, x0 + 5, y0 - 4, 6, 1, '#6a4a22');
+        lv.decor.push({ x: x0 + 8, y: y0 - 14, col: zk === 'K2' ? '#ffb85a' : '#ffd58a', torch: 1 }); st.lamp = ty;
+      } else if (r < 0.058) { // urn
+        const cxp = x0 + 5 + (tx % 4); R(ctx, cxp, y0 - 8, 6, 8, mix(zc.dark, '#000', 0.2)); R(ctx, cxp + 1, y0 - 7, 4, 6, mix(zc.rock, zc.rimD, 0.4)); R(ctx, cxp + 1, y0 - 7, 1, 6, mix(zc.rimD, rim, 0.4)); R(ctx, cxp + 1, y0 - 10, 4, 2, mix(zc.rock, zc.rimD, 0.5)); R(ctx, cxp + 2, y0 - 5, 2, 1, accent);
+      } else if (r < 0.1) { // rubble
+        for (let k = 0; k < 5; k++) { const rx = x0 + 2 + k * 3 + ((k * 5) % 3), rw = 2 + (k % 3), rh = 1 + (k % 2); R(ctx, rx, y0 - rh, rw, rh, mix(zc.rock, '#000', 0.2)); R(ctx, rx, y0 - rh, rw, 1, zc.rimD); }
+      }
+    }
+    // ── ceilings: banners, hanging lamps, brass pipes
+    if (sol && T(tx, ty + 1) === T_AIR && ty + 1 < 174 && h.free(tx, ty + 1)) {
+      const cy = y0 + 16;
+      if (r < 0.03) { // hanging banner with gold trim and a swallow-tail
+        const bw = 8, len = 16 + Math.floor(r * 700) % 16, bx = x0 + 4 + (tx % 3);
+        R(ctx, bx - 1, cy, bw + 2, 2, '#2a1a0e'); R(ctx, bx - 1, cy, bw + 2, 1, '#d8a84a');
+        for (let k = 0; k < len; k++) { const sw = k > len - 4 ? Math.max(0, (k - (len - 4))) : 0; R(ctx, bx, cy + 2 + k, bw, 1, k % 6 === 5 ? mix(banner[0], '#000', 0.3) : banner[0]); R(ctx, bx, cy + 2 + k, 1, 1, banner[1]); R(ctx, bx + bw - 1, cy + 2 + k, 1, 1, mix(banner[0], '#000', 0.4)); if (sw && sw < 4) { R(ctx, bx + 3, cy + 2 + k, 2, 1, '#000a'); } }
+        R(ctx, bx + 2, cy + 2 + (len >> 1) - 2, 4, 4, banner[1]); R(ctx, bx + 3, cy + 2 + (len >> 1) - 1, 2, 2, mix(banner[0], '#000', 0.5)); R(ctx, bx, cy + 2 + len, bw, 1, banner[1]);
+      } else if (r < 0.05 && zk !== 'K1') { // hanging lamp
+        const len = 6 + (tx * 3) % 6, lx = x0 + 8; for (let k = 0; k < len; k++) R(ctx, lx, cy + k, 1, 1, k % 2 ? '#8a7a5a' : '#4a3a2a');
+        R(ctx, lx - 3, cy + len, 7, 2, '#2a1a0e'); R(ctx, lx - 2, cy + len + 2, 5, 4, mix('#3a2410', '#ffcf7a', 0.5)); R(ctx, lx - 1, cy + len + 3, 3, 2, '#fff0c0'); R(ctx, lx - 3, cy + len + 6, 7, 1, '#2a1a0e');
+        lv.decor.push({ x: lx, y: cy + len + 4, col: zk === 'K2' ? '#ffc060' : '#e8d0ff', glow: 1 });
+      } else if (r < 0.1 && T(tx - 1, ty + 1) === T_ROCK) { // brass pipe run along the ceiling
+        R(ctx, x0, cy, 16, 4, '#1a1008'); R(ctx, x0, cy, 16, 1, '#e0b060'); R(ctx, x0, cy + 1, 16, 2, '#9a6a2a'); R(ctx, x0, cy + 3, 16, 1, '#4a2c12');
+        if (tx % 4 === 0) { R(ctx, x0 + 6, cy - 1, 4, 6, '#2a1a0e'); R(ctx, x0 + 7, cy, 2, 4, accent); if (r < 0.06) lv.decor.push({ x: x0 + 8, y: cy + 5, col: accent, glow: 1 }); }
+      }
+    }
+    // ── walls: glowing conduits and great cogs set in the stone
+    if (t === T_ROCK && (T(tx + 1, ty) === T_AIR || T(tx - 1, ty) === T_AIR) && T(tx, ty - 1) === T_ROCK && T(tx, ty + 1) === T_ROCK && h.free(tx, ty)) {
+      const side = T(tx + 1, ty) === T_AIR ? 1 : -1; const ex = side > 0 ? x0 + 13 : x0 + 1;
+      if (r < 0.03) { for (let k = 0; k < 16; k++) { R(ctx, ex, y0 + k, 2, 1, k % 8 === 3 ? '#d8fffa' : mix('#12343a', accent, 0.5 + 0.2 * ((k >> 1) & 1))); } R(ctx, ex - side, y0, 1, 16, '#0a1014'); if (r < 0.012) lv.decor.push({ x: ex + side * 3, y: y0 + 8, col: accent, glow: 1 }); }
+      else if (r > 0.97 && zk === 'K2') { const gx = x0 + 8, gy = y0 + 8; for (let a = 0; a < 6.283; a += 0.12) { const rr = 9; px2(ctx, gx + Math.cos(a) * rr, gy + Math.sin(a) * rr, '#a47a34'); px2(ctx, gx + Math.cos(a) * (rr - 1), gy + Math.sin(a) * (rr - 1), '#2a1a0c'); } for (let k = 0; k < 8; k++) { const a = k * 0.785; px2(ctx, gx + Math.cos(a) * 11, gy + Math.sin(a) * 11, '#c89a44'); px2(ctx, gx + Math.cos(a) * 5, gy + Math.sin(a) * 5, '#6a4a22'); } R(ctx, gx - 1, gy - 1, 3, 3, '#e0b060'); }
+    }
+  };
+  function px2(ctx, x, y, col) { ctx.fillStyle = col; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); }
+
+  // ───────── parallax backgrounds ─────────
+  const gear = (c, cx, cy, rad, teeth, col, hi, hole) => {
+    c4Disc(c, cx, cy, Math.round(rad * 0.82), col);
+    for (let i = 0; i < teeth; i++) { const a = i / teeth * 6.283; const tx = cx + Math.cos(a) * rad * 0.92, ty = cy + Math.sin(a) * rad * 0.92; c.fillStyle = col; c.fillRect(Math.round(tx - 3), Math.round(ty - 3), 6, 6); }
+    c.fillStyle = hi; for (let a = 0; a < 6.283; a += 0.05) c.fillRect(Math.round(cx + Math.cos(a) * rad * 0.8 - 0.5), Math.round(cy + Math.sin(a) * rad * 0.8 - 0.5), 1, 1);
+    c.globalCompositeOperation = 'destination-out'; c4Disc(c, cx, cy, Math.round(rad * 0.28), '#000'); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; c4Disc(c, cx + Math.cos(a) * rad * 0.52, cy + Math.sin(a) * rad * 0.52, Math.round(rad * 0.14), '#000'); } c.globalCompositeOperation = 'source-over';
+    c.fillStyle = hi; c.fillRect(Math.round(cx - 2), Math.round(cy - rad * 0.28), 4, 1);
+  };
+  function c4Bg(o, kind) {
+    const { far, arch, mid, fg, fgb, z, S, rnd, R, mix } = o;
+    const wrap = (fn) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) fn(dx, dy); };
+    // far: periodic sky gradient, glow, clouds, floating islands with little towers
+    let c = far.getContext('2d');
+    const top = mix(z.void, z.dark, 0.35), bot = kind === 'dusk' ? mix(z.dark, z.haze, 0.42) : kind === 'works' ? mix(z.dark, z.haze, 0.3) : mix(z.dark, z.haze, 0.34);
+    for (let y = 0; y < S; y += 2) { const k = 0.5 - 0.5 * Math.cos(y / S * 6.283); R(c, 0, y, S, 2, mix(top, bot, k)); }
+    for (let i = 0; i < 7; i++) { const x = rnd() * S, y = rnd() * S, r = 70 + rnd() * 110; wrap((dx, dy) => { const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); g.addColorStop(0, z.haze + (kind === 'dusk' ? '88' : '55')); g.addColorStop(1, z.haze + '00'); c.fillStyle = g; c.fillRect(x + dx - r, y + dy - r, r * 2, r * 2); }); }
+    if (kind === 'dusk') for (let i = 0; i < 6; i++) { const x = rnd() * S, y = rnd() * S, wd = 90 + rnd() * 140; wrap((dx, dy) => { c.globalAlpha = 0.2; for (let k = 0; k < 6; k++) { const ww = wd * (0.5 + 0.5 * Math.sin(k / 5 * 3.14)); R(c, x + dx - ww / 2, y + dy + k * 3, ww, 3, mix(z.haze, '#ffd0a0', 0.4)); } c.globalAlpha = 1; }); }
+    const col = mix(z.void, z.rock, kind === 'hall' ? 0.5 : 0.4), lit = mix(col, z.rim, 0.35);
+    const nIs = kind === 'hall' ? 4 : 7;
+    for (let i = 0; i < nIs; i++) {
+      const x = rnd() * S, y = rnd() * S, w = 44 + rnd() * 70, h = 20 + rnd() * 26;
+      wrap((dx, dy) => {
+        for (let k = 0; k < h; k++) { const ww = Math.max(2, Math.round(w * (1 - k / h) * (1 - k / h * 0.4))); R(c, x + dx - ww / 2, y + dy + k, ww, 1, mix(col, z.void, k / h * 0.6)); }
+        R(c, x + dx - w / 2, y + dy - 2, w, 3, lit);
+        let tx = x + dx - w / 2 + 4; while (tx < x + dx + w / 2 - 8) { const tw = 6 + ((tx * 7) | 0) % 7, th = 14 + ((tx * 13) | 0) % 40; R(c, tx, y + dy - 2 - th, tw, th, col); R(c, tx, y + dy - 2 - th, 1, th, lit); if (th > 26) { for (let k = 0; k < 4; k++) R(c, tx + (k & 1) * 3 + 1, y + dy - 6 - k * 6 + ((tx | 0) % 3), 1, 2, z.accent); R(c, tx + (tw >> 1), y + dy - 2 - th - 4, 1, 4, lit); } tx += tw + 3 + ((tx * 3) | 0) % 6; }
+      });
+    }
+    // arch: aqueduct arcades, columns and chains (between far and mid)
+    c = arch.getContext('2d'); const acol = mix(z.void, z.rock, 0.55), alit = mix(acol, z.rim, 0.34);
+    for (let j = 0; j < (kind === 'hall' ? 2 : 3); j++) {
+      const by = (60 + j * 170 + rnd() * 40) | 0, rr = kind === 'hall' ? 34 : 24, n = Math.ceil(S / (rr * 2 + 8)) + 1, x0 = rnd() * 60;
+      for (let i = 0; i < n; i++) { const cx = x0 + i * (rr * 2 + 8);
+        wrap((dx, dy) => { if (dy) return; for (let a = 0; a <= 180; a += 2) { const rad = a * Math.PI / 180; for (let k = 0; k < 6; k++) R(c, cx + dx - Math.cos(rad) * (rr - k), by - Math.sin(rad) * (rr - k), 2, 2, k === 0 ? alit : acol); }
+          R(c, cx + dx - rr - 6, by, 6, 90, acol); R(c, cx + dx - rr - 6, by, 1, 90, alit); R(c, cx + dx - rr - 8, by - 3, 10, 3, alit); R(c, cx + dx - rr - 8, by + 87, 10, 3, acol); });
+      }
+      wrap((dx, dy) => { if (dy) return; R(c, dx, by - rr - 8, S, 6, acol); R(c, dx, by - rr - 8, S, 1, alit); });
+    }
+    for (let i = 0; i < 14; i++) { const x = rnd() * S, y = rnd() * S; R(c, x, y, 2 + (rnd() * 4 | 0), 1, alit); }
+    for (let i = 0; i < 12; i++) { const x = rnd() * S, y = rnd() * S; R(c, x, y, 2, 2, z.accent); R(c, x - 1, y - 1, 4, 4, mix(acol, z.accent, 0.2)); }
+    // mid: huge dim cogs, pipes and conduits (kept dark and low-contrast so platforms read)
+    c = mid.getContext('2d'); const mcol = mix(z.dark, z.rock, kind === 'works' ? 0.5 : 0.4), mhi = mix(mcol, z.rim, 0.18);
+    const nG = kind === 'works' ? 6 : 4;
+    for (let i = 0; i < nG; i++) { const x = rnd() * S, y = rnd() * S, rad = 34 + rnd() * 52; wrap((dx, dy) => gear(c, x + dx, y + dy, rad, 12 + (rad / 6 | 0), mcol, mhi)); }
+    for (let i = 0; i < 5; i++) { const x = Math.round(rnd() * S / 8) * 8, wd = 6; wrap((dx, dy) => { if (dy) return; R(c, x + dx, 0, wd, S, mcol); R(c, x + dx, 0, 1, S, mhi); R(c, x + dx + wd - 1, 0, 1, S, mix(mcol, z.dark, 0.5)); for (let k = 0; k < S; k += 64 + ((x * 3 + k) % 24)) R(c, x + dx - 1, k, wd + 2, 3, mhi); }); }
+    for (let i = 0; i < 3; i++) { const y = Math.round(rnd() * S / 8) * 8, x = rnd() * S, len = 90 + rnd() * 140; wrap((dx, dy) => { R(c, x + dx, y + dy, len, 4, mcol); R(c, x + dx, y + dy, len, 1, mhi); R(c, x + dx + len * 0.5, y + dy - 1, 3, 6, z.accent); }); }
+    for (let i = 0; i < 26; i++) { const x = rnd() * S, y = rnd() * S; R(c, x, y, 1, 1, z.accent); }
+    // fg: dark hanging banners, chains and finials from the top of the screen
+    c = fg.getContext('2d'); const fcol = '#05030a';
+    for (let i = 0; i < 9; i++) { const x = rnd() * S, len = 24 + rnd() * 60, w = 10 + rnd() * 12; wrap((dx, dy) => { if (dy) return; for (let k = 0; k < len; k++) { const sw = k > len - 8 ? Math.round((k - (len - 8)) / 8 * w * 0.5) : 0; R(c, x + dx - w / 2 + sw, k, w - sw * 2, 1, fcol); } R(c, x + dx - 1, 0, 2, len + 14, fcol); }); }
+    for (let x = 0; x < S; x += 4) { const hh = 2 + Math.round(hash2(x, 3, 9) * 5); R(c, x, 0, 4, hh, fcol); }
+    c = fgb.getContext('2d');
+    for (let i = 0; i < 7; i++) { const x = rnd() * S, h = 12 + rnd() * 30, w = 10 + rnd() * 16; wrap((dx, dy) => { if (dy) return; R(c, x + dx - w / 2, 80 - h, w, h, fcol); R(c, x + dx - w / 2 - 2, 80 - h, w + 4, 3, fcol); }); }
+    for (let x = 0; x < S; x += 3) { const hh = 3 + Math.round(hash2(x, 7, 9) * 7); R(c, x, 80 - hh, 3, hh, fcol); }
+  }
+  BG_THEMES.K1 = (o) => c4Bg(o, 'dusk');
+  BG_THEMES.K2 = (o) => c4Bg(o, 'works');
+  BG_THEMES.K3 = (o) => c4Bg(o, 'hall');
+})();
+
+// ═════════════════════════════════════════════ STORY ═════════════════════════════════════════════
+Object.assign(STORY_DATA.memories, {
+  m10: { chapter: 4, title: 'Город огней', scene: 'city_gold', line: 'Когда-то город был так светел, что облака под ним светились изнутри.' },
+  m11: { chapter: 4, title: 'Хранители', scene: 'city_keepers', line: 'Они стояли вокруг Сердца и знали, что будет. Никто не отступил.' },
+  m12: { chapter: 4, title: 'Раскол', scene: 'city_split', line: 'Сердце раскололось надвое — и нить протянулась между половинами.' },
+});
+MEMORY_SCENES.city_gold = (c, t, h) => {
+  const g = c.createLinearGradient(0, 0, 0, 108); g.addColorStop(0, '#1a1450'); g.addColorStop(0.55, '#7a3a78'); g.addColorStop(1, '#f2a85a'); c.fillStyle = g; c.fillRect(0, 0, 192, 108);
+  h.glow(96, 52, 70, '#ffe0a0', 0.55);
+  for (let i = 0; i < 26; i++) h.P((i * 47) % 192, (i * 23) % 40, 1, 1, i % 3 ? '#8a7ac0' : '#fff'); // early stars
+  const tw = [[10, 46, 14], [30, 38, 12], [48, 52, 16], [70, 34, 10], [86, 44, 14], [112, 36, 12], [130, 50, 16], [152, 40, 12], [172, 48, 14]];
+  tw.forEach(([x, y, w], i) => { h.P(x, y + 10, w, 60, '#2a1840'); h.P(x, y + 10, 1, 60, '#6a4a78'); h.P(x + (w >> 1) - 1, y + 4, 2, 6, '#2a1840'); h.P(x + (w >> 1) - 2, y + 8, 4, 2, '#2a1840'); for (let k = 0; k < 9; k++) for (let q = 0; q < (w >> 2); q++) if (Math.sin(t * 1.3 + i * 3 + k * 1.7 + q) > -0.55) h.P(x + 2 + q * 4, y + 14 + k * 6, 2, 2, '#ffd68a'); });
+  for (let i = 0; i < tw.length - 1; i++) { const ax = tw[i][0] + tw[i][2], bx = tw[i + 1][0], y0 = 64 + (i % 3) * 3; for (let x = ax; x < bx; x++) { const s = (x - ax) / (bx - ax); h.P(x, y0 + Math.round(Math.sin(s * 3.14) * 3), 1, 1, '#ffcf7a'); } }
+  for (let i = 0; i < 16; i++) { const x = (i * 29 + t * (5 + (i % 4) * 2)) % 192, y = 82 + (i % 4) * 3; h.P(x, y, 1, 2, '#1a0c20'); h.P(x, y - 1, 1, 1, '#ffe9a0'); }
+  for (let i = 0; i < 7; i++) { const x = ((i * 53 + t * 3) % 230) - 20, y = 90 + (i % 3) * 5; c.globalAlpha = 0.6; h.P(x, y, 44, 5, '#f2b0a0'); h.P(x + 6, y - 2, 30, 3, '#ffd0b0'); c.globalAlpha = 1; }
+  h.P(0, 100, 192, 8, '#e89a68');
+};
+MEMORY_SCENES.city_keepers = (c, t, h) => {
+  const g = c.createLinearGradient(0, 0, 0, 108); g.addColorStop(0, '#07041a'); g.addColorStop(1, '#241046'); c.fillStyle = g; c.fillRect(0, 0, 192, 108);
+  h.P(0, 92, 192, 16, '#120a28'); h.P(0, 92, 192, 1, '#5a4a88');
+  const pulse = 0.8 + Math.sin(t * 2) * 0.2; h.glow(96, 56, 56 * pulse, '#ffd890', 0.7); h.glow(96, 56, 30, '#fff4d0', 0.8);
+  h.circ(96, 56, 13, '#f4c460'); h.circ(96, 56, 10, '#fff0b8'); h.circ(96, 56, 5, '#ffffff');
+  const cr = Math.min(1, t / 4); for (let k = 0; k < 26 * cr; k++) h.P(96 + Math.round(Math.sin(k * 1.3) * 2), 44 + k, 1, 1, '#2a1030'); // a hairline crack of light
+  h.glow(96, 56, 12 + 8 * cr, '#ffffff', 0.4 * cr);
+  for (let i = 0; i < 9; i++) { const a = i / 9 * 3.14 + 0.2, x = Math.round(96 - Math.cos(a) * 78), by = 92 - Math.round(Math.sin(a) * 10), hh = 34; // hooded keepers on an arc
+    h.P(x - 3, by - hh + 4, 7, hh - 4, '#0c0620'); h.P(x - 4, by - 6, 9, 6, '#0c0620'); h.P(x - 2, by - hh, 5, 5, '#0c0620'); h.P(x - 1, by - hh + 2, 3, 1, '#ffb860'); h.P(x - 3, by - hh + 4, 1, hh - 6, '#3a2860'); h.P(x + 3, by - 20, 1, 12, '#ffcf80'); }
+  for (let i = 0; i < 30; i++) h.P((i * 41 + t * 6) % 192, 88 - ((i * 13 + t * 12) % 70), 1, 1, i % 2 ? '#ffe0a0' : '#c8a8ff');
+};
+MEMORY_SCENES.city_split = (c, t, h) => {
+  const k = Math.min(1, Math.max(0, (t - 1) / 6)), e = k * k * (3 - 2 * k);
+  const g = c.createLinearGradient(0, 0, 0, 108); g.addColorStop(0, '#08051c'); g.addColorStop(1, '#1c0e34'); c.fillStyle = g; c.fillRect(0, 0, 192, 108);
+  const lit = 1 - k;
+  for (let i = 0; i < 22; i++) { const x = 6 + i * 8.5, th = 20 + ((i * 37) % 28); h.P(x, 100 - th, 6, th, '#120a24'); for (let q = 0; q < 4; q++) { const on = ((i * 7 + q * 3) % 10) / 10 < lit; if (on) h.P(x + 1, 102 - th + q * 7, 2, 2, '#ffd68a'); } }
+  h.P(0, 100, 192, 8, '#0a0618');
+  const lx = 96 - e * 52, rx = 96 + e * 52, cy = 46;
+  h.glow(lx, cy, 40, '#ffcf6a', 0.55); h.glow(rx, cy, 40, '#6a5aff', 0.55);
+  for (let y = -16; y <= 16; y++) { const w = Math.floor(Math.sqrt(256 - y * y)); h.P(lx - w, cy + y, w, 1, y < -6 ? '#fff0b0' : '#f2b64a'); h.P(rx, cy + y, w, 1, y < -6 ? '#b8a8ff' : '#4a42b8'); }
+  h.P(lx - 1, cy - 14, 1, 28, '#fff8d8'); h.P(rx, cy - 14, 1, 28, '#d8d0ff');
+  const steps = 60; for (let i = 0; i <= steps; i++) { const s = i / steps; const x = lerp(lx + 6, rx - 6, s), y = cy + Math.sin(s * 3.14) * (3 + e * 6) * 1 + Math.sin(s * 22 - t * 6) * 0.8; const a = Math.min(1, (t - 2) / 2); if (a > 0) { c.globalAlpha = a; h.P(x, y, 2, 1, s < 0.5 ? '#ffd98a' : '#b39aff'); c.globalAlpha = 1; } }
+  for (let i = 0; i < 24; i++) h.P(96 + Math.sin(i * 2 + t) * (e * 60 + 8), 20 + ((i * 17 + t * 14) % 60), 1, 1, i % 2 ? '#ffe9a0' : '#b9a0ff');
+};
+Object.assign(COND, {
+  c4Keys(s, w) { const p = w.plates.filter((q) => q.ch === 'keys'); return p.length > 1 && p.every((q) => q.pressed); },
+  c4Sensor(s, w) { return w.sensors.some((q) => q.on && q.ch === 'res1'); },
+  c4Bridge(s, w) { return w.sensors.some((q) => q.on && q.ch === 'res3'); },
+});
+Object.assign(STORY_DATA.chapters[3], {
+  planned: false,
+  relics: { r1: 'm10', r2: 'm11', r3: 'm12' },
+  after: {
+    m10: [{ a: 'emote', who: 'both', kind: 'look', dur: 1.6 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }, { a: 'sub', text: 'Он был живым. Давно.', dur: 2.8 }],
+    m11: [{ a: 'emote', who: 'umbra', kind: 'worry', dur: 1.6 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.4 }, { a: 'wait', dur: 0.6 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }, { a: 'sub', text: 'Они знали, что делают.', dur: 2.8 }],
+    m12: [{ a: 'emote', who: 'both', kind: 'hug', dur: 2 }, { a: 'sub', text: 'Нас не потеряли. Нас спрятали друг в друге.', dur: 3.4 }],
+  },
+  beats: [
+    { id: 'intro4', on: { type: 'begin' }, steps: [
+      { a: 'wait', dur: 0.9 }, { a: 'card', title: 'ГЛАВА IV', sub: 'Город над облаками', dur: 3.8 }, { a: 'sub', text: 'Над облаками — город. Он давно не горит.', dur: 3.2 },
+      { a: 'wait', dur: 2.6 }, { a: 'bubble', who: 'sol', icon: '!', dur: 1.4 }, { a: 'wait', dur: 0.8 }, { a: 'bubble', who: 'umbra', icon: '?', dur: 1.4 }, { a: 'emote', who: 'umbra', kind: 'look', dur: 1.6 },
+      { a: 'wait', dur: 1.2 }, { a: 'sub', text: 'Здесь что-то началось. Или закончилось.', dur: 3 }, { a: 'zoom', z: 1 } ] },
+    { id: 'mover4', on: { zone: [18, 160, 23, 169] }, steps: [{ a: 'bubble', who: 'sol', icon: '!', dur: 1.2 }, { a: 'wait', dur: 0.4 }, { a: 'sub', text: 'Город не спит. Его платформы всё ещё ходят.', dur: 3.2 }] },
+    { id: 'saw4', on: { zone: [36, 149, 42, 153] }, steps: [{ a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.5 }, { a: 'wait', dur: 0.6 }, { a: 'sub', text: 'Лезвия помнят ритм. Слушай его.', dur: 3 }] },
+    { id: 'press4', on: { zone: [14, 134, 20, 138] }, steps: [{ a: 'bubble', who: 'sol', icon: '?', dur: 1.2 }, { a: 'sub', text: 'Поршни не злы. Они просто никогда не останавливались.', dur: 3.4 }] },
+    { id: 'sync4', on: { cond: 'c4Keys' }, steps: [{ a: 'emote', who: 'both', kind: 'joy', dur: 0.9 }, { a: 'bubble', who: 'sol', icon: 'spark', dur: 1.4 }, { a: 'sub', text: 'Две плиты. Две ладони. Один замок.', dur: 3 }] },
+    { id: 'door4', on: { type: 'lever', ch: 'keys' }, steps: [{ a: 'sub', text: 'Один держит. Другой идёт вперёд. Потом — наоборот.', dur: 3.2 }] },
+    { id: 'foundry4', on: { type: 'lever', ch: 'foundry' }, steps: [{ a: 'bubble', who: 'sol', icon: '!', dur: 1 }] },
+    { id: 'sensor4', on: { cond: 'c4Sensor' }, steps: [{ a: 'emote', who: 'both', kind: 'joy', dur: 1 }, { a: 'sub', text: 'Нить поёт, когда проходит сквозь резонатор.', dur: 3.2 }] },
+    { id: 'lamps4', on: { cond: 'lamps9' }, steps: [{ a: 'boost', v: 1, dur: 3.4 }, { a: 'emote', who: 'both', kind: 'joy', dur: 1.2 }, { a: 'sub', text: 'Фонари вспомнили друг друга. Дверь открыта.', dur: 3 }] },
+    { id: 'bridge4', on: { cond: 'c4Bridge' }, steps: [{ a: 'bubble', who: 'umbra', icon: 'note', dur: 1.8 }, { a: 'sub', text: 'Нить звенит. Мост слышит её.', dur: 3 }] },
+    { id: 'death4', on: { type: 'respawn' }, steps: [{ a: 'wait', dur: 0.4 }, { a: 'emote', who: 'both', kind: 'worry', dur: 1 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.4 }, { a: 'sub', text: 'Город терпелив. Попробуем снова.', dur: 2.6 }] },
+    { id: 'hall4', on: { zone: [5, 30, 20, 39] }, steps: [
+      { a: 'lock', dur: 7 }, { a: 'boost', v: 0.9, dur: 5 }, { a: 'emote', who: 'both', kind: 'look', dur: 3 }, { a: 'sub', text: 'Зал Раскола.', dur: 2.6 }, { a: 'wait', dur: 2 },
+      { a: 'emote', who: 'umbra', kind: 'worry', dur: 2.2 }, { a: 'bubble', who: 'umbra', icon: 'sweat', dur: 1.6 }, { a: 'sub', text: 'Умбра боится того, что они здесь узнают.', dur: 3.2 }, { a: 'wait', dur: 1.8 },
+      { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }, { a: 'hug', dur: 1.8 }, { a: 'sub', text: 'Мы узнаем это вместе.', dur: 3 } ] },
+    { id: 'revelation4', on: { zone: [33, 21, 35, 25] }, steps: [
+      { a: 'lock', dur: 9.5 }, { a: 'zoom', z: 1.3 }, { a: 'boost', v: 1.7, dur: 7 }, { a: 'emote', who: 'both', kind: 'look', dur: 3 },
+      { a: 'sub', text: 'Две половины одного Сердца.', dur: 3 }, { a: 'wait', dur: 2.6 },
+      { a: 'sub', text: 'Хранители раскололи его сами — чтобы Тишина не забрала целое.', dur: 3.8 }, { a: 'wait', dur: 3.2 },
+      { a: 'bubble', who: 'sol', icon: '!', dur: 1.6 }, { a: 'sub', text: 'Нас разделили. Сами.', dur: 3.4 }, { a: 'wait', dur: 2.6 },
+      { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.6 }, { a: 'sub', text: 'Положите ладони на две половины.', dur: 3 }, { a: 'zoom', z: 1 } ] },
+    { id: 'win4', on: { type: 'win' }, steps: [
+      { a: 'sub', text: 'Нас не сломали. Нас спасли — друг от друга и друг для друга.', dur: 4.2 }, { a: 'hug', dur: 2.6 },
+      { a: 'card', title: 'КОНЕЦ ГЛАВЫ IV · ДАЛЕЕ', sub: 'Источник', dur: 4.2, tail: 'Глава V' } ] },
+  ],
+});
+
+// ── 15_ch5_source.js
+// THREADBOUND — Chapter V: THE SOURCE («Источник») — the final chapter
+// Level + theme + story, all in this one file. LEVELS[4] = buildLevel5.
+// New mechanics: gravity zones (walk on the ceiling), the thread as a puzzle element (resonator crystals), everything combined.
+// Ten chambers climbing from the Landing (row 194) to the Source (row ~26).
+
+function buildLevel5() {
+  const W = 64, H = 200;
+  const tiles = new Uint8Array(W * H).fill(T_ROCK);
+  const ents = [];
+  const set = (x, y, v) => { if (x >= 0 && y >= 0 && x < W && y < H) tiles[y * W + x] = v; };
+  const fill = (x1, y1, x2, y2, v) => { for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) set(x, y, v); };
+  const air = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_AIR);
+  const rock = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ROCK);
+  const plat = (x, y, w) => fill(x, y, x + w - 1, y, T_PLAT);
+  const spikes = (x1, y, x2) => fill(x1, y, x2, y, T_SPIKE);
+  const illu = (x1, y1, x2, y2) => fill(x1, y1, x2, y2, T_ILLU);
+  const E = (o) => { ents.push(o); return o; };
+  const bloom = (x, y, w) => E({ t: 'ghost', x, y, w, perm: true });
+  const spring = (x, y, w, power) => E({ t: 'spring', x, y, w: w || 2, power: power || 480 });
+  const grav = (x, y, w, h) => E({ t: 'grav', x, y, w, h, dir: -1 });
+  const sign = (x, y, text) => E({ t: 'sign', x, y, text });
+  const mural = (x, y, text) => E({ t: 'mural', x, y, text });
+  const shard = (x, y, id) => E({ t: 'shard', x, y, id });
+  let cpN = 0; const cp = (x, y) => E({ t: 'cp', x, y, id: ++cpN });
+
+  // ───────── C1 · THE LANDING (floor row 194) ─────────
+  air(2, 182, 61, 193);
+  rock(15, 193, 16, 193);                                  // a little bump
+  air(22, 194, 23, 196); spikes(22, 196, 23, 196);          // two-tile pit with thorns
+  shard(22.5, 190.5, 's1');
+  cp(28, 193);                                             // cp 1
+  rock(33, 191, 46, 193);                                  // ledge A: 3 up (Umbra: thread)
+  spring(39, 190, 2);                                 // light spring → island B
+  rock(42, 186, 53, 187);                                  // island B (5 above ledge A)
+  shard(47, 184.2, 's2');
+  plat(54, 184, 3); plat(51, 182, 3);                      // planks up to the garden
+  // ───────── C2 · THE GARDEN OF LIGHT (floor row 180): bloom bridge + bloom ladder + secret ─────────
+  air(3, 167, 60, 179); air(51, 180, 60, 181);
+  cp(47, 179);                                             // cp 2
+  sign(44, 179, 'Спящие цветы. ✦ Соль будит их — и они остаются навсегда');
+  air(30, 180, 37, 181);                                   // a chasm in the floor; flowers bridge it
+  bloom(30, 180, 4); bloom(34, 180, 4);
+  shard(33.5, 177.6, 's3');
+  air(4, 164, 10, 179);                                    // the ladder shaft up to C3
+  [[7, 178], [4, 176], [8, 174], [4, 172], [8, 170], [4, 168], [8, 166]].forEach((p) => bloom(p[0], p[1], 3));
+  mural(12, 179, 'Свет видит сквозь камень. Тьма — сквозь свет.');
+  air(1, 169, 2, 171); illu(3, 169, 3, 171);              // secret 1: a pocket behind a cracked wall
+  E({ t: 'relic', x: 1, y: 171, id: 'r1', text: 'Я помню тепло. Оно открыло глаза — и увидело мир.' });
+  // ───────── C3 · THE WELL OF FALLING LIGHT (floor row 164): the first gravity zone ─────────
+  air(3, 152, 60, 163); plat(4, 164, 7);
+  cp(14, 163);                                             // cp 3
+  sign(21, 163, 'Здесь свет падает ВВЕРХ. Шагни в поток — и иди по потолку. ⇄ — сменить героя');
+  rock(24, 152, 37, 156);                                  // ceiling block: its underside (row 157) is the new floor
+  rock(28, 160, 30, 163);                                  // a wall too high to climb
+  grav(27, 157, 5, 7);
+  shard(29.5, 158.6, 's4');
+  shard(44, 161, 's5');
+  air(54, 146, 60, 166);                                   // the lift shaft
+  E({ t: 'lift', x: 54, y: 164, w: 4, x2: 54, y2: 146, auto: true, oneway: true, speed: 50, pause: 2.4 });
+  sign(50, 163, 'Платформа света: ждите, пока она вернётся');
+  // ───────── C4 · THE FIELD OF THORNS (floor row 146): crossing on the ceiling, two flights and a stepping-stone ─────────
+  air(3, 128, 60, 145);
+  cp(48, 145);                                             // cp 4
+  air(29, 146, 34, 148); spikes(29, 148, 34, 148);          // thorn field 1
+  air(19, 146, 24, 148); spikes(19, 148, 24, 148);          // thorn field 2   (the island between: x 25..28)
+  rock(16, 128, 36, 138);                                  // ceiling: underside at row 139
+  rock(31, 139, 31, 139); rock(21, 139, 21, 139);          // two hanging blocks: hop over them
+  grav(29, 139, 6, 9); grav(19, 139, 6, 9);
+  sign(40, 145, 'Шипы внизу. Над ними — потолок: шагни в поток. Прыжок на потолке уходит ВНИЗ');
+  sign(27, 145, '⚓ — напарник ждёт, ⇄ — сменить героя. Переходите по очереди');
+  E({ t: 'relic', x: 33, y: 142.5, id: 'r2', text: 'Он разделил себя — чтобы никогда не остаться одним.' });
+  cp(12, 145);                                             // cp 5
+  air(3, 126, 9, 127);
+  for (let i = 0; i < 10; i++) plat(i % 2 === 0 ? 4 : 7, 144 - i * 2, 3);   // stairs of light to C5
+  shard(8, 135, 's6');
+  // ───────── C5 · THE FIRST RESONANCE (floor row 126): the thread rings a crystal ─────────
+  air(3, 114, 60, 125);
+  cp(13, 125);                                             // cp 6
+  sign(18, 125, 'Кристалл-резонатор звенит, когда нить проходит сквозь него. Один — выше, другой — ниже');
+  plat(28, 124, 3); plat(31, 122, 3); rock(34, 121, 41, 122);
+  E({ t: 'sensor', x: 36, y: 123, w: 3, h: 2, ch: 'res5', latch: true });
+  rock(45, 114, 46, 125); air(45, 122, 46, 125);
+  E({ t: 'door', x: 45, y: 122, w: 2, h: 4, ch: 'res5' });
+  shard(38, 119.5, 's7');
+  cp(53, 125);                                             // cp 7
+  spring(49, 125, 2);
+  rock(53, 121, 60, 122);                                  // Q1 (5 above the floor)
+  spring(56, 120, 2);
+  rock(47, 116, 51, 117);                                  // Q2
+  spring(47, 115, 2);
+  air(62, 118, 63, 120); E({ t: 'gate', x: 61, y: 118, w: 1, h: 3 });   // secret 2: shadow gate
+  E({ t: 'relic', x: 62, y: 120, id: 'r3', text: 'Мы вернёмся. Мы обязательно вернёмся.' });
+  mural(58, 120, 'Тень проходит там, где свет отступает.');
+  // ───────── C6 · THE REST (floor row 111): a quiet balcony under the stars ─────────
+  air(3, 98, 60, 110); air(45, 111, 60, 113);
+  rock(3, 111, 44, 113);
+  cp(24, 110);                                             // cp 8 — the fire of memory: the rest scene
+  shard(34, 108.4, 's8');
+  shard(12, 108.4, 's10');
+  mural(30, 110, 'Они молчат. Но нить дрожит в такт двум сердцам.');
+  for (let i = 0; i < 6; i++) plat(i % 2 === 0 ? 4 : 7, 109 - i * 2, 3);       // stairs up (S 109..99)
+  // ───────── C7 · THE CHOIR OF ISLANDS (floor row 98): moving islands ─────────
+  air(3, 87, 60, 97);
+  rock(10, 98, 22, 100);                                   // I0
+  cp(14, 97);                                              // cp 9
+  E({ t: 'lift', x: 23, y: 98, w: 4, x2: 29, y2: 98, auto: true, oneway: true, speed: 36, pause: 2 });
+  rock(33, 98, 46, 100);                                   // I1
+  cp(36, 97);                                              // cp 10
+  sign(31, 97, 'Острова поют по очереди. Подожди свой — и шагни');
+  E({ t: 'lift', x: 48, y: 98, w: 4, x2: 48, y2: 92, auto: true, oneway: true, speed: 30, pause: 2.4 });
+  rock(52, 92, 60, 94);                                    // I2
+  shard(42, 94.6, 's9');
+  // ───────── C8 · TWO WORLDS (floor row 84): one hero on the ceiling, one on the floor — the thread rings between ─────────
+  air(10, 77, 52, 78);                                     // the upper corridor (gravity pulls up)
+  air(10, 81, 52, 83);                                     // the lower corridor
+  air(53, 77, 60, 83); air(53, 84, 60, 91); plat(53, 84, 8);// the arrival chamber
+  [[56, 90], [58, 88], [56, 86]].forEach((p) => plat(p[0], p[1], 3));   // stairs up from C7
+  air(3, 77, 9, 83);                                       // the far chamber
+  plat(53, 82, 3); plat(55, 80, 3); rock(58, 79, 60, 83);  // stairs to the pedestal of light (its top is inside the flow)
+  grav(10, 77, 51, 2);
+  sign(54, 83, 'Один — по потолку, другой — по полу. Нить звенит в кристаллах между вами. ⚓ — напарник ждёт / следует');
+  E({ t: 'sensor', x: 44, y: 79, w: 3, h: 2, ch: 'c8a', latch: true });
+  E({ t: 'door', x: 42, y: 81, w: 1, h: 3, ch: 'c8a' }); E({ t: 'door', x: 42, y: 77, w: 1, h: 2, ch: 'c8a' });
+  E({ t: 'sensor', x: 33, y: 79, w: 3, h: 2, ch: 'c8b', latch: true });
+  E({ t: 'door', x: 31, y: 81, w: 1, h: 3, ch: 'c8b' }); E({ t: 'door', x: 31, y: 77, w: 1, h: 2, ch: 'c8b' });
+  E({ t: 'sensor', x: 22, y: 79, w: 3, h: 2, ch: 'c8c', latch: true });
+  E({ t: 'door', x: 20, y: 81, w: 1, h: 3, ch: 'c8c' }); E({ t: 'door', x: 20, y: 77, w: 1, h: 2, ch: 'c8c' });
+  shard(30, 82.4, 's11'); shard(48, 78.2, 's12');
+  cp(55, 83);                                              // cp 11
+  cp(7, 83);                                               // cp 12
+  // ───────── C9 · THE GRAVITY STAIRCASE (floor row 62) ─────────
+  air(3, 44, 60, 76); air(3, 62, 9, 83);
+  rock(10, 67, 60, 76);
+  E({ t: 'lift', x: 6, y: 84, w: 4, x2: 6, y2: 62, auto: true, oneway: true, speed: 44, pause: 2.4 });
+  air(6, 84, 9, 85);                                       // the lift's pit
+  rock(10, 62, 25, 66);                                    // G0
+  cp(12, 61);                                              // cp 13
+  rock(18, 50, 38, 54); grav(20, 55, 6, 7);                // stage 1 column + ceiling
+  rock(26, 57, 46, 66);                                    // G1
+  cp(30, 56);                                              // cp 14
+  rock(38, 44, 58, 49); grav(40, 50, 6, 7);                // stage 2
+  rock(46, 52, 60, 66);                                    // G2
+  rock(42, 50, 43, 50);                                    // a hanging block in stage 2: hop over it
+  cp(58, 51);                                              // cp 15
+  // ───────── C10 · THE SOURCE ─────────
+  for (let y = 6; y <= 29; y++) for (let x = 0; x < W; x++) { const a = (x - 40) / 20.5, b = (y - 19) / 13.5; if (a * a + b * b <= 1) set(x, y, T_AIR); }
+  air(48, 30, 51, 49); air(48, 52, 51, 53);
+  E({ t: 'lift', x: 48, y: 52, w: 4, x2: 48, y2: 30, auto: true, oneway: true, speed: 40, pause: 3 });
+  rock(35, 29, 45, 29); rock(37, 28, 43, 28); rock(39, 27, 41, 27);
+  shard(30, 27, 's13'); shard(50, 24, 's14');
+  cp(50, 29);                                              // cp 16
+  E({ t: 'exit', x: 40, y: 25, ending: true });
+
+  const start = { sol: { x: 6 * TS, y: 193 * TS }, umbra: { x: 8.5 * TS, y: 193 * TS } };
+  return { id: 5, W, H, tiles, ents, start, name: 'Источник', biome: 'source', zoneSet: 'source', skin: 'source', startRow: 194, exitRow: 26, links: [
+      [32, 194, 34, 191, 'hoist C1 (3-tile ledge)'], [40, 191, 43, 186, 'spring C1'],
+      [26, 164, 36, 164, 'gravity: over the wall C3'], [55, 164, 55, 146, 'lift C3→C4'],
+      [35, 146, 18, 146, 'gravity: two ceiling flights over the thorns C4'],
+      [50, 126, 43, 111, 'spring chain C5 (three springs)'],
+      [22, 98, 33, 98, 'lift H1 C7'], [46, 98, 52, 92, 'lift V1 C7'],
+      [8, 84, 8, 62, 'lift C8→C9'], [19, 62, 46, 52, 'gravity staircase C9 (two flips)'], [49, 52, 49, 30, 'lift to the Source'],
+    ], help: {} };
+}
+LEVELS[4] = buildLevel5;
+
+// ═════════════════════════════ THEME: the place where the Heart was born ═════════════════════════════
+Object.assign(ZONES, {
+  // X1 — void-blue base: deep indigo crystal, turquoise runes
+  X1: { void: '#050824', dark: '#0d1240', rock: '#2a3a8a', rim: '#8ee4ff', rimD: '#4c66cc', accent: '#5af0ff', amb: '#5e6eb8', haze: '#2c4cc0' },
+  // X2 — the golden middle: violet stone, molten-gold light
+  X2: { void: '#180d38', dark: '#2a1a56', rock: '#5f4698', rim: '#ffe49c', rimD: '#ac8cd6', accent: '#ffd36a', amb: '#a28ac8', haze: '#d08a40' },
+  // X3 — the blinding summit: pale lilac crystal, white light
+  X3: { void: '#3a2e72', dark: '#4e4290', rock: '#8e82ca', rim: '#ffffff', rimD: '#cfc0ff', accent: '#e6fff4', amb: '#e0d8f6', haze: '#fff2d6' },
+});
+ZONE_SETS.source = { keys: [[200, 'X1'], [136, 'X1'], [112, 'X2'], [70, 'X2'], [46, 'X3'], [0, 'X3']], style: { X1: 'source', X2: 'source', X3: 'source' } };
+SKINS.source = {
+  plank: ['#0a1648', '#e4fdff', '#62cef0', '#2c62b6', '#1a3a7c'],          // glass-crystal planks
+  door: ['#0a0a2c', '#3c4cac', '#a4d0ff', '#1a2266'],                       // sealed crystal
+  lift: ['#0a1648', '#fff4cc', '#c8a6ff', '#6a4cb8'],                       // platforms of light
+  glyph: '#ff9ae8',
+};
+const SRC_RUNES = [
+  ['..#..', '.###.', '#.#.#', '..#..', '#.#.#', '.###.', '..#..'],
+  ['#...#', '##.##', '#.#.#', '..#..', '#.#.#', '##.##', '#...#'],
+  ['.###.', '#...#', '..#..', '.###.', '..#..', '#...#', '.###.'],
+  ['#####', '..#..', '.###.', '#.#.#', '.###.', '..#..', '#####'],
+  ['.#.#.', '#####', '.#.#.', '..#..', '.#.#.', '#####', '.#.#.'],
+];
+TILE_TEX.source = (col, X, Y, depth, e, top, z, nv, t) => {
+  if (t === T_BRICK) return;
+  let r = col[0], g = col[1], b = col[2];
+  if (e >= 2.5) {
+    // luminous crystal lattice: faint diagonal facet edges and lens-shaped glints
+    const a = (X + Y) % 20, c2 = (X - Y + 4000) % 20;
+    if (a === 0 || c2 === 0) { r *= 1.16; g *= 1.16; b *= 1.2; }
+    else if (((X >> 2) + (Y >> 2)) % 7 === 0 && depth > 4) { r *= 1.05; g *= 1.05; b *= 1.08; }
+    // faint glowing runes deep inside the stone
+    if (depth > 7) {
+      const tx = X >> 4, ty = Y >> 4;
+      if (hash2(tx, ty, 91) < 0.05) {
+        const gx = (X & 15) - 5, gy = (Y & 15) - 4;
+        if (gx >= 0 && gx < 5 && gy >= 0 && gy < 7 && SRC_RUNES[(tx * 7 + ty * 3) % 5][gy][gx] === '#') {
+          const k = 0.5; r = r * (1 - k) + z.accent[0] * k; g = g * (1 - k) + z.accent[1] * k; b = b * (1 - k) + z.accent[2] * k;
+        }
+      }
+    }
+  }
+  return [r, g, b];
+};
+PROP_STYLES.source = (h, tx, ty, t, r) => {
+  const ctx = h.ctx, R = h.R, mix = h.mix, zc = h.zc, T = h.T;
+  const x0 = tx * 16, y0 = ty * 16;
+  if (tx === 1 && ty === 3) {                                // gravity wells: light curtains + chevrons so the flow reads at a glance
+    for (const e of h.lv.ents) if (e.t === 'grav') {
+      const zx = e.x * 16, zy = e.y * 16, zw = e.w * 16, zh = e.h * 16;
+      ctx.globalAlpha = 0.7;
+      for (let k = 0; k < zh; k += 2) { R(ctx, zx, zy + k, 1, 1, '#d2b4ff'); R(ctx, zx + zw - 1, zy + k, 1, 1, '#d2b4ff'); }
+      ctx.globalAlpha = 0.5; R(ctx, zx, zy, zw, 1, '#c8a0ff'); R(ctx, zx, zy + zh - 1, zw, 1, '#c8a0ff');
+      ctx.globalAlpha = 0.85;
+      for (let cx = zx + 8; cx < zx + zw - 4; cx += 20) for (let j = 0; j < 3; j++) { R(ctx, cx - j, zy + 3 + j, 1, 1, '#f0e0ff'); R(ctx, cx + j, zy + 3 + j, 1, 1, '#f0e0ff'); R(ctx, cx - j, zy + zh - 6 + j, 1, 1, '#f0e0ff'); R(ctx, cx + j, zy + zh - 6 + j, 1, 1, '#f0e0ff'); }
+      ctx.globalAlpha = 1;
+    }
+  }
+  // The Heart of the World above its pedestal (drawn once, lit by the exit light)
+  if (tx === 40 && ty === 24) {
+    const hx = x0 + 8, hy = y0 + 4;
+    for (let k = 0; k < 7; k++) { const a = 0.05 + 0.02 * (7 - k); ctx.globalAlpha = a; ctx.fillStyle = k % 2 ? '#ffe9a0' : '#ffffff'; ctx.beginPath(); ctx.arc(hx, hy, 34 - k * 4, 0, 6.2832); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 12; i++) { const an = i / 12 * 6.2832, len = i % 2 ? 22 : 34; for (let d = 14; d < len; d += 2) { ctx.globalAlpha = 0.55 * (1 - d / 40); R(ctx, Math.round(hx + Math.cos(an) * d), Math.round(hy + Math.sin(an) * d), 1, 1, i % 3 ? '#fff4c0' : '#c8b0ff'); } }
+    ctx.globalAlpha = 1;
+    const hrt = ['..###..###..', '.#####.#####.', '#############', '#############', '.###########.', '..#########..', '...#######...', '....#####....', '.....###.....', '......#......'];
+    const ox = hx - 6, oy = hy - 7;
+    hrt.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') { const left = i < 6; const c = j < 3 ? (left ? '#fff6d0' : '#e0d0ff') : (left ? '#ffd46a' : '#a78cff'); R(ctx, ox + i, oy + j, 1, 1, c); } });
+    R(ctx, ox + 2, oy + 1, 2, 1, '#ffffff'); R(ctx, ox + 3, oy + 2, 1, 1, '#ffffff'); R(ctx, ox + 8, oy + 1, 2, 1, '#ffffff');
+    for (let i = 0; i < 26; i++) { const an = i * 2.4, rr = 18 + (i * 7) % 22; R(ctx, Math.round(hx + Math.cos(an) * rr), Math.round(hy + Math.sin(an) * rr * 0.8), 1, 1, i % 2 ? '#ffffff' : '#ffd98a'); }
+    for (let i = 0; i < 8; i++) { const an = i / 8 * 6.2832; h.lv.decor.push({ x: hx + Math.cos(an) * 20, y: hy + Math.sin(an) * 15, col: i % 2 ? '#ffe9a0' : '#d8c4ff', glow: 1 }); }
+    h.lv.decor.push({ x: hx, y: hy, col: '#ffffff', glow: 1 });
+    return;
+  }
+  if (t !== T_ROCK && t !== T_PLAT && t !== T_AIR) return;
+  if (t === T_ROCK) {
+    // floors: crystal clusters, rune stones, rising wisps
+    if (T(tx, ty - 1) === T_AIR && h.free(tx, ty - 1) && T(tx - 1, ty - 1) !== T_SPIKE && T(tx + 1, ty - 1) !== T_SPIKE) {
+      if (r < 0.1) {
+        const n = 2 + ((tx + ty) % 2);
+        for (let k = 0; k < n; k++) {
+          const sx = x0 + 3 + k * 4 + ((tx * 3 + k) % 3), hh = 4 + ((k * 5 + tx) % 5), c1 = k % 2 ? zc.accent : mix(zc.accent, '#ffffff', 0.5);
+          R(ctx, sx, y0 - hh, 2, hh, mix(c1, zc.dark, 0.35)); R(ctx, sx, y0 - hh - 1, 1, 1, c1); R(ctx, sx, y0 - hh, 1, hh, c1); R(ctx, sx + 1, y0 - hh + 1, 1, 1, '#ffffff');
+        }
+        if (r < 0.03) h.lv.decor.push({ x: x0 + 8, y: y0 - 5, col: zc.accent, glow: 1 });
+      } else if (r < 0.16) {
+        R(ctx, x0 + 4, y0 - 4, 7, 4, mix(zc.dark, zc.rock, 0.6)); R(ctx, x0 + 4, y0 - 4, 7, 1, zc.rimD);
+        const g = SRC_RUNES[(tx + ty) % 5]; for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) if (g[j * 2][i] === '#') R(ctx, x0 + 5 + i, y0 - 3 + (j > 0 ? 1 : 0), 1, 1, zc.accent);
+      } else if (r < 0.3) {
+        ctx.globalAlpha = 0.7; const len = 6 + ((tx * 5 + ty) % 8), wx = x0 + 3 + ((tx * 7) % 10);
+        for (let k = 0; k < len; k += 2) R(ctx, wx + ((k >> 2) % 2), y0 - 2 - k, 1, 1, k % 4 ? mix(zc.rim, zc.accent, 0.5) : '#ffffff');
+        ctx.globalAlpha = 1;
+      }
+    }
+    // ceilings: hanging threads of light with a bead
+    if (T(tx, ty + 1) === T_AIR && h.free(tx, ty + 1) && r > 0.5 && r < 0.64) {
+      const len = 8 + ((tx * 7 + ty) % 6) * 4, vx = x0 + 4 + ((tx * 3) % 9);
+      ctx.globalAlpha = 0.65; for (let k = 0; k < len; k++) R(ctx, vx, y0 + 16 + k, 1, 1, k % 4 === 3 ? '#ffffff' : mix(zc.rim, zc.dark, 0.5)); ctx.globalAlpha = 1;
+      R(ctx, vx - 1, y0 + 16 + len, 3, 1, zc.accent); R(ctx, vx, y0 + 16 + len + 1, 1, 1, '#ffffff'); R(ctx, vx, y0 + 16 + len - 1, 1, 1, '#ffffff');
+      if (r < 0.53) h.lv.decor.push({ x: vx, y: y0 + 16 + len, col: zc.accent, glow: 1 });
+    }
+  }
+};
+function sourceBG(o, cfg) {
+  const { far, arch, mid, fg, fgb, z, S, rnd, R, mix } = o;
+  const w9 = (fn) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) fn(dx, dy); };
+  const wx = (fn) => { for (const dx of [-S, 0, S]) fn(dx); };
+  const glow = (c, x, y, r, col, a) => w9((dx, dy) => { const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); g.addColorStop(0, col + a); g.addColorStop(1, col + '00'); c.fillStyle = g; c.fillRect(x + dx - r, y + dy - r, r * 2, r * 2); });
+  const ring = (c, x, y, r, lw, col, al, dash) => w9((dx, dy) => { c.save(); c.globalAlpha = al; c.strokeStyle = col; c.lineWidth = lw; if (dash) c.setLineDash(dash); c.beginPath(); c.arc(x + dx, y + dy, r, 0, 6.2832); c.stroke(); c.restore(); });
+  const poly = (c, pts, fill, edge, al) => w9((dx, dy) => { c.save(); c.globalAlpha = al; c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0] + dx, p[1] + dy) : c.moveTo(p[0] + dx, p[1] + dy))); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (edge) { c.strokeStyle = edge; c.lineWidth = 1; c.stroke(); } c.restore(); });
+  // ── far: radiant haze, huge slow rings, stars
+  let c = far.getContext('2d');
+  for (let i = 0; i < cfg.haze; i++) glow(c, rnd() * S, rnd() * S, 80 + rnd() * 130, z.haze, cfg.hazeA);
+  if (cfg.wash) { c.globalAlpha = cfg.wash; c.fillStyle = z.haze; c.fillRect(0, 0, S, S); c.globalAlpha = 1; }
+  for (let i = 0; i < cfg.rings; i++) { const x = rnd() * S, y = rnd() * S, r = 90 + rnd() * 120; ring(c, x, y, r, 2, z.rim, 0.2); ring(c, x, y, r - 9, 1, z.accent, 0.16, [2, 8]); ring(c, x, y, r + 12, 1, z.rimD, 0.14, [1, 5]); ring(c, x, y, r * 0.55, 1, z.rim, 0.1); }
+  for (let i = 0; i < cfg.stars; i++) { const k = rnd(); c.globalAlpha = 0.25 + rnd() * 0.7; R(c, (rnd() * S) | 0, (rnd() * S) | 0, 1, 1, k < 0.6 ? '#ffffff' : k < 0.85 ? z.accent : '#ffe9a0'); }
+  for (let i = 0; i < cfg.sparkles; i++) { const x = (rnd() * S) | 0, y = (rnd() * S) | 0, m = 2 + (rnd() * 3 | 0); c.globalAlpha = 0.55; R(c, x - m, y, m * 2 + 1, 1, '#ffffff'); R(c, x, y - m, 1, m * 2 + 1, '#ffffff'); c.globalAlpha = 0.2; R(c, x - 1, y - 1, 3, 3, z.accent); }
+  c.globalAlpha = 1;
+  // ── arch: aurora ribbons, inverted waterfalls of light, floating crystals
+  c = arch.getContext('2d');
+  for (let k = 0; k < cfg.aurora; k++) {
+    const base = rnd() * S, amp = 16 + rnd() * 26, ph = rnd() * 6.28, fq = 1 + ((rnd() * 2) | 0), th = 12 + rnd() * 16, col = k % 2 ? z.accent : z.rim;
+    for (let x = 0; x < S; x += 2) {
+      const y = base + amp * Math.sin(x / S * 6.2832 * fq + ph) + 7 * Math.sin(x / S * 6.2832 * (fq + 2) + ph * 2);
+      for (const dy of [-S, 0, S]) { const g = c.createLinearGradient(0, y - th + dy, 0, y + th * 0.7 + dy); g.addColorStop(0, col + '00'); g.addColorStop(0.65, col + cfg.auroraA); g.addColorStop(1, col + '00'); c.fillStyle = g; c.fillRect(x, y - th + dy, 2, th * 1.7); }
+    }
+  }
+  for (let i = 0; i < cfg.falls; i++) {
+    const x = (rnd() * S) | 0, w = 2 + ((rnd() * 4) | 0), len = 150 + rnd() * 240, y0 = rnd() * S, col = i % 3 ? z.rim : '#ffffff';
+    w9((dx, dy) => { if (dx !== 0 && x + dx > S + 8 || dx !== 0 && x + dx < -8) return; const g = c.createLinearGradient(0, y0 + dy, 0, y0 + len + dy); g.addColorStop(0, col + '00'); g.addColorStop(0.5, col + '30'); g.addColorStop(1, col + '00'); c.fillStyle = g; c.fillRect(x + dx, y0 + dy, w, len); c.fillStyle = col + '55'; c.fillRect(x + dx, y0 + dy + len * 0.2, 1, len * 0.6); });
+    for (let k = 0; k < 6; k++) { c.globalAlpha = 0.6; R(c, x + ((rnd() * w) | 0), (y0 + rnd() * len) % S, 1, 2, '#ffffff'); } c.globalAlpha = 1;
+  }
+  for (let i = 0; i < cfg.crystals; i++) {
+    const cx = rnd() * S, cy = rnd() * S, s = 16 + rnd() * 38;
+    poly(c, [[cx, cy - s * 1.35], [cx + s * 0.7, cy], [cx, cy + s * 1.35], [cx - s * 0.7, cy]], mix(z.void, z.rock, 0.55), z.rim, 0.5);
+    poly(c, [[cx, cy - s * 1.35], [cx + s * 0.7, cy], [cx, cy]], z.rim, null, 0.14);
+    poly(c, [[cx, cy - s * 1.35], [cx, cy + s * 1.35]], null, z.accent, 0.25);
+    if (i % 2 === 0) ring(c, cx, cy, s * 1.9, 1, z.rim, 0.14, [1, 6]);
+  }
+  // ── mid: the nearest layer, kept dark and low-contrast so the platforms stay readable
+  c = mid.getContext('2d');
+  for (let i = 0; i < cfg.isles; i++) {
+    const x = rnd() * S, y = rnd() * S, w = 46 + rnd() * 90, d = 22 + rnd() * 44, body = mix(z.void, z.rock, cfg.base), edge = mix(body, z.rim, 0.32);
+    poly(c, [[x - w / 2, y], [x + w / 2, y], [x + w * 0.22, y + d * 0.6], [x + 2, y + d], [x - w * 0.26, y + d * 0.55]], body, null, 0.9);
+    wx((dx) => { R(c, x - w / 2 + dx, y, w, 1, edge); });
+    poly(c, [[x - w * 0.2, y], [x - w * 0.05, y - d * 0.5], [x + w * 0.04, y]], mix(body, z.rimD, 0.25), null, 0.9);
+    poly(c, [[x + w * 0.12, y], [x + w * 0.22, y - d * 0.32], [x + w * 0.3, y]], mix(body, z.rimD, 0.2), null, 0.9);
+    glow(c, x + 2, y + d, 18, z.accent, '30');
+    for (let k = 0; k < 3; k++) { c.globalAlpha = 0.5; wx((dx) => R(c, x + dx - 3 + k * 3, y + d + 3 + k * 3 + ((i * 5 + k) % 4), 1, 2, z.accent)); } c.globalAlpha = 1;
+  }
+  // ── fg: dark crystal pendants hanging from the top / spires from the bottom
+  const pend = (cv, h0, top, n) => { const cc = cv.getContext('2d'); const col = mix(z.void, '#000000', cfg.fgDark); for (let i = 0; i < n; i++) { const x = rnd() * S, w = 8 + rnd() * 18, len = h0 * (0.35 + rnd() * 0.65); wx((dx) => { cc.fillStyle = col; cc.beginPath(); if (top) { cc.moveTo(x + dx - w / 2, 0); cc.lineTo(x + dx + w / 2, 0); cc.lineTo(x + dx + 1, len); } else { cc.moveTo(x + dx - w / 2, h0); cc.lineTo(x + dx + w / 2, h0); cc.lineTo(x + dx - 1, h0 - len); } cc.closePath(); cc.fill(); cc.globalAlpha = 0.5; cc.fillStyle = mix(col, z.rim, 0.3); cc.fillRect(x + dx - w / 2, top ? 0 : h0 - 1, w, 1); cc.globalAlpha = 1; cc.fillStyle = z.accent; cc.globalAlpha = 0.7; cc.fillRect(Math.round(x + dx), Math.round(top ? len - 1 : h0 - len), 1, 1); cc.globalAlpha = 1; }); } };
+  pend(fg, 96, true, 9); pend(fgb, 80, false, 8);
+}
+BG_THEMES.X1 = (o) => sourceBG(o, { haze: 6, hazeA: '55', wash: 0, rings: 2, stars: 120, sparkles: 10, aurora: 2, auroraA: '24', falls: 5, crystals: 5, isles: 6, base: 0.3, fgDark: 0.6 });
+BG_THEMES.X2 = (o) => sourceBG(o, { haze: 8, hazeA: '60', wash: 0.05, rings: 3, stars: 80, sparkles: 9, aurora: 3, auroraA: '2c', falls: 7, crystals: 7, isles: 7, base: 0.36, fgDark: 0.55 });
+BG_THEMES.X3 = (o) => sourceBG(o, { haze: 10, hazeA: '80', wash: 0.22, rings: 3, stars: 50, sparkles: 14, aurora: 3, auroraA: '38', falls: 9, crystals: 6, isles: 6, base: 0.52, fgDark: 0.25 });
+
+// ═════════════════════════════ STORY: the choice ═════════════════════════════
+Object.assign(STORY_DATA.memories, {
+  m13: { chapter: 5, title: 'Первый взгляд', scene: 'srcBirth', line: 'Тёплый шар открыл глаза — и мир впервые увидел себя.' },
+  m14: { chapter: 5, title: 'Выбор Сердца', scene: 'srcSplit', line: 'Оно разделилось само — «чтобы никогда не остаться одним».' },
+  m15: { chapter: 5, title: 'Обещание', scene: 'srcPromise', line: 'Огни возвращались один за другим. «Мы вернёмся».' },
+});
+Object.assign(COND, {
+  srcTwoWorlds(s, w) { return !!w.ch.c8a; },
+  srcSource(s, w) { const ex = w.exit; if (!ex) return false; const d = (c) => Math.hypot(w.cx(c) - (ex.x * TS + 8), w.cy(c) - (ex.y * TS + 8)); return d(w.sol) < 100 && d(w.umbra) < 100 && w.sol.ground && w.umbra.ground; },
+});
+const SRC_SOL = '#ffe9a0', SRC_UMB = '#c8b0ff';
+Object.assign(STORY_DATA.chapters[4], {
+  planned: false,
+  relics: { r1: 'm13', r2: 'm14', r3: 'm15' },
+  after: {
+    m13: [{ a: 'emote', who: 'both', kind: 'look', dur: 1.6 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }, { a: 'wait', dur: 0.4 }, { a: 'sub', text: 'Оно смотрело — и мир стал.', dur: 3 }],
+    m14: [{ a: 'emote', who: 'umbra', kind: 'worry', dur: 1.2 }, { a: 'wait', dur: 0.8 }, { a: 'hug', dur: 1.8 }, { a: 'sub', text: 'Нас никто не ломал. Мы сами выбрали быть двумя.', dur: 3.6 }],
+    m15: [{ a: 'emote', who: 'both', kind: 'joy', dur: 1.4 }, { a: 'bubble', who: 'sol', icon: 'spark', dur: 1.4 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.4 }, { a: 'sub', text: 'Мы вернулись. Как обещали.', dur: 3 }],
+  },
+  beats: [
+    { id: 'intro5', on: { type: 'begin' }, steps: [
+      { a: 'wait', dur: 0.9 }, { a: 'card', title: 'ГЛАВА V', sub: 'Источник', dur: 3.8 }, { a: 'wait', dur: 1.2 }, { a: 'sub', text: 'Здесь всё началось.', dur: 3 },
+      { a: 'wait', dur: 2.8 }, { a: 'emote', who: 'both', kind: 'look', dur: 1.8 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.5 }, { a: 'wait', dur: 0.9 },
+      { a: 'bubble', who: 'sol', icon: 'up', dur: 1.5 }, { a: 'sub', text: 'Свет — выше. Он зовёт нас домой.', dur: 3.2 }, { a: 'zoom', z: 1 } ] },
+    { id: 'gravflip5', on: { type: 'gravflip' }, steps: [{ a: 'bubble', who: 'sol', icon: '!', dur: 1.2 }, { a: 'wait', dur: 0.5 }, { a: 'emote', who: 'both', kind: 'joy', dur: 1 }, { a: 'sub', text: 'Здесь свет падает вверх. Смотри — потолок стал полом!', dur: 3.6 }] },
+    { id: 'sensor5', on: { type: 'sensor' }, steps: [{ a: 'emote', who: 'both', kind: 'joy', dur: 1 }, { a: 'bubble', who: 'umbra', icon: 'note', dur: 1.6 }, { a: 'sub', text: 'Нить звенит. Она — не цепь. Она — струна.', dur: 3.4 }] },
+    { id: 'rescue5', on: { type: 'rescue' }, steps: [{ a: 'wait', dur: 0.5 }, { a: 'sub', text: 'Я не отпущу.', dur: 2.4 }] },
+    { id: 'respawn5', on: { type: 'respawn' }, steps: [{ a: 'wait', dur: 0.4 }, { a: 'emote', who: 'both', kind: 'worry', dur: 1 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.4 }, { a: 'sub', text: 'Ещё раз. Мы так близко.', dur: 2.6 }] },
+    { id: 'garden5', on: { zone: [4, 164, 10, 179] }, steps: [{ a: 'bubble', who: 'sol', icon: 'spark', dur: 1.4 }, { a: 'sub', text: 'Цветы помнят свет. Они растут там, где ты прошёл.', dur: 3.4 }] },
+    { id: 'rest5', on: { type: 'checkpoint', id: 8 }, steps: [
+      { a: 'wait', dur: 0.8 }, { a: 'lock', dur: 17 }, { a: 'zoom', z: 1.3 }, { a: 'boost', v: 0.7, dur: 8 }, { a: 'emote', who: 'both', kind: 'sit', dur: 9 },
+      { a: 'sub', text: 'Звёзды совсем близко.', dur: 2.8 }, { a: 'wait', dur: 3.4 }, { a: 'bubble', who: 'umbra', icon: 'dots', dur: 1.8 }, { a: 'wait', dur: 1.6 },
+      { a: 'sub', text: 'Я помню.', dur: 2.6, col: SRC_UMB }, { a: 'wait', dur: 3 },
+      { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }, { a: 'wait', dur: 0.8 },
+      { a: 'sub', text: 'Я тоже. Я не отпущу.', dur: 3, col: SRC_SOL }, { a: 'wait', dur: 3.3 },
+      { a: 'hug', dur: 2.8 }, { a: 'sub', text: 'Нить светится. Идём выше.', dur: 3 }, { a: 'wait', dur: 1.8 }, { a: 'zoom', z: 1 }, { a: 'lock', dur: 0.1 } ] },
+    { id: 'pairs5', on: { cond: 'srcTwoWorlds' }, steps: [{ a: 'emote', who: 'both', kind: 'joy', dur: 1.2 }, { a: 'sub', text: 'Два мира. Одна нить.', dur: 3 }] },
+    { id: 'last5', on: { type: 'checkpoint', id: 15 }, steps: [{ a: 'bubble', who: 'sol', icon: 'up', dur: 1.4 }, { a: 'sub', text: 'Последний подъём. Слышишь его?', dur: 3 }] },
+    { id: 'approach5', on: { cond: 'srcSource' }, steps: [
+      { a: 'lock', dur: 11 }, { a: 'zoom', z: 1.25 }, { a: 'boost', v: 1.2, dur: 9 }, { a: 'emote', who: 'both', kind: 'look', dur: 3 },
+      { a: 'sub', text: 'Сердце мира. Оно ждало нас.', dur: 3.4 }, { a: 'wait', dur: 3.8 }, { a: 'bubble', who: 'sol', icon: 'heart', dur: 1.6 }, { a: 'bubble', who: 'umbra', icon: 'heart', dur: 1.6 },
+      { a: 'sub', text: 'Оно бьётся — в такт нам.', dur: 3.2 }, { a: 'wait', dur: 2.6 }, { a: 'zoom', z: 1 } ] },
+    { id: 'win5', on: { type: 'win' }, steps: [
+      { a: 'zoom', z: 1.5 }, { a: 'boost', v: 1.5, dur: 7 }, { a: 'sub', text: 'Мы — две половины. Мы — одно «мы».', dur: 3.4 }, { a: 'wait', dur: 3.2 },
+      { a: 'hug', dur: 2.2 }, { a: 'card', title: 'КОНЕЦ ПУТИ', sub: 'Выбор', dur: 3.6, tail: '…' } ] },
+  ],
+});
+STORY_DATA.chapters[4].mechanic = 'Смена гравитации; нить звенит в кристаллах и становится частью головоломок';
+
+// memory vignettes (192×108 canvas; the base scene already paints a night sky with stars)
+MEMORY_SCENES.srcBirth = (c, t, h) => {
+  const { P, circ, glow } = h;
+  const k = clamp(t / 3.2, 0, 1), pulse = Math.sin(t * 2.2) * 1.1, r = 11 + k * 3 + pulse;
+  glow(96, 52, 56 + k * 40, '#ffb347', 0.35 + 0.35 * k);
+  circ(96, 52, r + 2, '#ff9a3a'); circ(96, 52, r, '#ffd27a'); circ(96, 52, r - 5, '#fff3c8');
+  const open = clamp((t - 2) / 1.2, 0, 1);
+  if (open < 0.1) { P(89, 52, 5, 1, '#8a4a20'); P(98, 52, 5, 1, '#8a4a20'); }
+  else { const eh = Math.max(1, Math.round(open * 5)); P(89, 52 - (eh >> 1), 5, eh, '#ffffff'); P(98, 52 - (eh >> 1), 5, eh, '#ffffff'); if (eh > 2) { P(91, 52 - 1, 2, 3, '#3a2010'); P(100, 52 - 1, 2, 3, '#3a2010'); P(91, 52 - 1, 1, 1, '#ffffff'); P(100, 52 - 1, 1, 1, '#ffffff'); } }
+  for (let i = 0; i < 14; i++) {
+    const a = clamp((t - 3.6 - i * 0.38) / 0.9, 0, 1); if (a <= 0) continue;
+    const ang = i * 2.4 + 0.5, rr = 34 + ((i * 17) % 40), x = 96 + Math.cos(ang) * rr * 1.45, y = 52 + Math.sin(ang) * rr * 0.62, w = 5 + (i % 4) * 3;
+    c.globalAlpha = a; P(x - w / 2, y, w, 2, '#5a4a9a'); P(x - w / 2, y, w, 1, '#c8b8ff'); P(x - 1, y + 2, 2, 2, '#3a2a70'); P(x, y - 2, 1, 2, i % 2 ? '#8affc8' : '#ffd98a');
+    c.globalAlpha = a * 0.4; for (let s = 0; s < 8; s++) P(96 + (x - 96) * (s / 8 + 0.06), 52 + (y - 52) * (s / 8 + 0.06), 1, 1, '#ffe9a0'); c.globalAlpha = 1;
+  }
+};
+MEMORY_SCENES.srcSplit = (c, t, h) => {
+  const { P, circ, glow, cre, ground } = h;
+  const k = clamp((t - 2.6) / 3.4, 0, 1), sep = smooth(k) * 50;
+  if (t > 7) ground();
+  const gl = clamp((t - 7) / 1.5, 0, 1);
+  if (k < 0.04) { const r = 12 + Math.sin(t * 5) * 1.4 * clamp(t / 2.6, 0, 1); glow(96, 46, 60 + Math.sin(t * 5) * 6, '#ffe9a0', 0.55); circ(96, 46, r + 2, '#ffb347'); circ(96, 46, r, '#ffe9a0'); circ(96, 46, r - 5, '#fffbe8'); }
+  else {
+    const xl = 96 - sep, xr = 96 + sep, yy = 46 + smooth(clamp((t - 5.6) / 1.6, 0, 1)) * 28 * (t > 5.6 ? 1 : 0);
+    glow(xl, yy, 34, '#ffd98a', 0.65); glow(xr, yy, 34, '#8a6aff', 0.65);
+    if (t < 7.2) { circ(xl, yy, 9, '#ffb347'); circ(xl, yy, 7, '#ffe9a0'); circ(xl - 1, yy - 1, 3, '#fffbe8'); circ(xr, yy, 9, '#5a34b8'); circ(xr, yy, 7, '#9a63ff'); circ(xr + 1, yy - 1, 3, '#d8c8ff'); }
+    const a = clamp((t - 3.2) / 1.6, 0, 1); for (let i = 0; i <= 50; i++) { const s = i / 50, x = xl + (xr - xl) * s, y = yy + Math.sin(s * Math.PI) * (7 - gl * 3) + 1; c.globalAlpha = a * (0.4 + 0.6 * Math.sin(s * Math.PI)); P(x, y, 1, 1, i % 2 ? '#ffd98a' : '#c8b8ff'); c.globalAlpha = 1; }
+    if (t > 7) { c.globalAlpha = gl; cre('sol', xl, 92, 1, -1); cre('umbra', xr, 92, -1, -1); c.globalAlpha = 1; }
+  }
+  for (let i = 0; i < 16; i++) P(96 + Math.sin(t * 0.8 + i * 1.7) * (18 + sep * 0.9), 46 + Math.cos(t * 0.6 + i) * 22, 1, 1, i % 2 ? '#ffe9a0' : '#b99cff');
+};
+MEMORY_SCENES.srcPromise = (c, t, h) => {
+  const { P, circ, glow, cre } = h;
+  const dawn = clamp(t / 12, 0, 1);
+  glow(96, 80, 90 + dawn * 40, '#ffb36a', 0.15 + dawn * 0.45);
+  for (let i = 0; i < 3; i++) { c.fillStyle = ['#241640', '#1a1030', '#0e0820'][i]; c.beginPath(); c.moveTo(0, 108); for (let x = 0; x <= 192; x += 8) c.lineTo(x, 62 + i * 10 + Math.sin(x * 0.07 + i * 2) * (7 + i)); c.lineTo(192, 108); c.fill(); }
+  const lit = Math.floor(clamp((t - 1.2) * 3.4, 0, 46));
+  for (let i = 0; i < 46; i++) { const x = 6 + (i * 41) % 182, y = 66 + (i * 19) % 22; if (i < lit) { P(x, y, 3, 3, '#ffd27a'); P(x - 1, y - 1, 5, 5, 'rgba(255,200,100,0.22)'); } else P(x, y, 3, 3, '#1a1030'); }
+  P(0, 92, 192, 16, '#0a0614'); P(0, 92, 192, 1, '#3a2450');
+  cre('sol', 82, 92, 1, 0.9); cre('umbra', 106, 92, 1, 0.9);
+  for (let i = 0; i <= 22; i++) { const s = i / 22; P(84 + 22 * s, 83 + Math.sin(s * Math.PI) * 3, 1, 1, i % 2 ? '#ffd98a' : '#c8b8ff'); }
+  glow(94, 80, 40, '#ffd98a', 0.18);
+  for (let i = 0; i < 14; i++) P((i * 53 + t * 3) % 192, 8 + (i * 11) % 38, 1, 1, i % 3 ? '#fff4d0' : '#ffd98a');
+};
 
 // ── 99_main.js
 // THREADBOUND — bootstrap

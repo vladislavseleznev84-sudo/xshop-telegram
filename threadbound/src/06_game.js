@@ -311,7 +311,7 @@ class Game {
     // achievements derived
     if (w.umbra.pulling > 0 && w.reeling) this._haul = (this._haul || 0) + 1; if (this._haul > 40) this.unlock('haul');
     if (w.umbra.shade > 0 && w.gates.some((g) => this._overlapG(w.umbra, g))) this.unlock('shade');
-    if (w.lanterns.filter((l) => l.ch === 'lamps6').every((l) => l.lit)) this.unlock('lamps');
+    { const ls = w.lanterns.filter((l) => l.ch === 'lamps6'); if (this.chapter === 1 && ls.length && ls.every((l) => l.lit)) this.unlock('lamps'); }
   }
   _overlapG(c, g) { return c.x < g.rx + g.rw && c.x + c.w > g.rx && c.y < g.ry + g.rh && c.y + c.h > g.ry; }
 

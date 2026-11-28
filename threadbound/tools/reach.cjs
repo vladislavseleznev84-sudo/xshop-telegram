@@ -23,7 +23,7 @@ function analyse(id, opts) {
   };
   const flight = (c0, dir1, jf, switchF, dir2, boost) => {
     const c = Object.assign({}, c0); c.vx = dir1 * 40 * 0 + c0.vx; c.ground = true; if (boost) { c.vy = -boost; c.ground = false; }
-    for (let f = 0; f < 150; f++) { const d = f >= switchF ? dir2 : dir1; if (boost) { if (f > 2 && c.ground) { c.vx = 0; return c; } if (f === 0) { step(c, d, 9999, 99, 1 / 60); continue; } } step(c, d, jf, f, 1 / 60); if (spikeHit(c)) return null; if (c.y > w.H * TS) return null; if (f > 2 && c.ground) { c.vx = 0; return c; } }
+    for (let f = 0; f < 150; f++) { const d = f >= switchF ? dir2 : dir1; if (boost) { if (f > 2 && c.ground) { c.vx = 0; return c; } if (f === 0) { step(c, d, 9999, 99, 1 / 60); continue; } } step(c, d, boost ? 9999 : jf, f, 1 / 60); if (spikeHit(c)) return null; if (c.y > w.H * TS) return null; if (f > 2 && c.ground) { c.vx = 0; return c; } }
     return null;
   };
   // start

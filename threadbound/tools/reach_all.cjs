@@ -4,7 +4,7 @@
 const { analyse, dump } = require('./reach.cjs'); const { C, TS } = require('./sim.cjs');
 const ch = +process.argv[2] || 1, id = process.argv[3] || 'sol', a = +process.argv[4] || 0, b = +process.argv[5] || 400;
 const lvl = C.LEVELS[ch - 1](); const links = lvl.links || [];
-const opts = { chapter: ch, gatesOpen: id === 'umbra', shade: false };
+const opts = { chapter: ch, gatesOpen: id === 'umbra' || process.argv.includes('gates'), shade: false };
 let starts = [], res = analyse(id, Object.assign({ starts }, opts));
 const has = (res, tx, ty) => { for (const n of res.nodes.values()) if (Math.abs(n.x - tx * TS) < 14 && Math.abs(n.y + 11 - ty * TS) < 7) return true; return false; };
 const used = new Set();
