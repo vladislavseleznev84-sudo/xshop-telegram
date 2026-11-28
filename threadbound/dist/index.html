@@ -404,12 +404,13 @@ class World {
   }
   _aiNow() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); }
   _aiOut(k) { return { mx: k[0], jump: !!k[1], jumpHeld: !!k[2], interact: false }; }
-  _aiStart(A, r) { A.mac = { c: r.c, p: r.p, i: 1 }; return this._aiOut(r.c[0]); }
+  _aiStart(A, r, walk) { A.mac = { c: r.c, p: r.p, i: 1, walk: !!walk, T: A.T }; return this._aiOut(r.c[0]); }
   _aiCmd(c, o) {
     const A = c.ai || (c.ai = { mac: null, route: null, S: null, T: -1, oAir: 0, bad: new Map(), idle: false, wk: '', wt: 0, wf: 0, airK: null, airT: 0, safe: true, safeT: -1, escT: -1 });
     if (c.dead || c.asleep > 0 || this.won || (this.script && this.script[c.id]) || (c.g || 1) < 0) { A.mac = null; A.route = null; A.S = null; return this._aiOut([0, 0, 0]); }
     const N = this._aiNav(c); this._aiSync(N);
     if (this.reeling || (this.rescueT > 0 && this.rescuer === o)) { A.mac = null; return this._aiOut([0, 0, 0]); }   // being reeled/hoisted: go limp, never fight the thread
+    if (A.mac && A.mac.walk && this.follow && c.ground && this._aiTarget(c, o, A, N) !== A.mac.T) A.mac = null;   // a walk is re-planned as soon as the target moves
     if (A.mac) { // keep executing while reality matches the prediction
       const m = A.mac, p = m.p[m.i];
       if (m.i < m.c.length && p && Math.abs(p.x - c.x) < 2 && Math.abs(p.y - c.y) < 2) return this._aiOut(m.c[m.i++]);
@@ -463,7 +464,7 @@ class World {
         if (jj < j && noStop(R.n[jj + 1])) continue;
         const xT = (R.n[jj + 1] % W) * TS + 4, arrive = jj < j || stopAtEnd;
         const r = this._aiTry(c, N, arrive ? this._aiArrivePol(xT) : this._aiPassPol(xT, dir), 150, { look: 40, okEnd: later });
-        if (r) return this._aiStart(A, r);
+        if (r) return this._aiStart(A, r, true);
       }
       return this._aiHold(c, o, A, N);                                                 // a saw/press/lift is in the way: wait (safely)
     }
@@ -476,9 +477,12 @@ class World {
     };
     const r = this._aiTry(c, N, this._aiSpecPol(e.sp, fx), 330, { land: true, look: 40, sweepOK: true, okEnd: later, cont });
     if (r) return this._aiStart(A, r);
+    if (Math.abs(c.vx) > 20 && (e.sp.d === Math.sign(c.vx) || e.sp.d === 0)) for (const k of [2, 4, 6, 8, 11, 14, 18]) { // running: take off a little later instead of braking
+      const inner = this._aiSpecPol(e.sp, fx), dv = Math.sign(c.vx), pol = (q, f) => (f < k ? [dv, false, false] : inner(q, f - k));
+      const r2 = this._aiTry(c, N, pol, 330, { land: true, look: 40, sweepOK: true, okEnd: later, cont }); if (r2) return this._aiStart(A, r2); }
     if (Math.abs(c.x - fx) > 1 || Math.abs(c.vx) > 4) { // not at the take-off point: walk there and stop, then retry
       const a = this._aiTry(c, N, this._aiArrivePol(fx), 90, { look: 30, sweepOK: true, okEnd: (n) => n === R.n[ri] });
-      if (a) return this._aiStart(A, a);
+      if (a) return this._aiStart(A, a, true);
     } else if (!lift) { // at the take-off point: if it fails even ignoring moving hazards, the edge is stale → forget it
       const u = this._aiTry(c, N, this._aiSpecPol(e.sp, fx), 330, { land: true, timed: false, okEnd: later });
       if (!u && ++A.wf >= 2) { A.bad.set(key, this.t + 20); A.route = null; }
@@ -507,7 +511,11 @@ class World {
   }
   _aiTaut(c, o) { return Math.hypot(this.cx(o) - this.cx(c), this.cy(o) - this.cy(c)) > this.L - 8; }
   _aiRest(c, o, face) {
-    const k = this._aiTaut(c, o) ? [0, false, false] : this._aiRestK(c);   // a taut thread drags us: don't brake against it
+    let k = this._aiRestK(c);
+    if (this._aiTaut(c, o)) { // a taut thread drags us: go with it — unless it drags us over an edge / into thorns (then dig in)
+      const d = Math.sign(this.cx(o) - this.cx(c)), N = this._aiNav(c), cy = Math.round((c.y + c.h) / TS) - 1, nx = Math.floor((this.cx(c) + d * 9) / TS);
+      const bad = c.ground && !this.reeling && (!this._aiStand(N, nx, cy) || this._aiNoStop(N, cy * this.W + nx)) && !this.isSolidTile(this.tileAt(nx, cy));
+      k = bad ? [-d, false, false] : [0, false, false]; }
     if (face && k[0] === 0 && Math.abs(c.vx) < 1 && Math.abs(this.cx(o) - this.cx(c)) > 3) c.face = Math.sign(this.cx(o) - this.cx(c));
     return this._aiOut(k);
   }
@@ -581,7 +589,12 @@ class World {
     if ((o.g || 1) > 0 && o.ground) { A.oAir = 0; cell = this._aiNodeOf(N, o); if (cell < 0) cell = this._aiProject(N, o);
       if (cell >= 0 && Math.abs(o.vx) > 30) { const d = Math.sign(o.vx), W = this.W, x = cell % W, y = (cell / W) | 0;   // walking: lead it so we keep pace
         for (let k = 1; k <= 3 && this._aiStand(N, x + d * k, y); k++) cell = y * W + x + d * k; } }
-    else { A.oAir += 1 / 60; if ((o.g || 1) > 0 && A.oAir < 1.2 && A.T >= 0 && Math.hypot(this.cx(o) - this.cx(c), this.cy(o) - this.cy(c)) < this.L * 0.6) return A.T; cell = this._aiProject(N, o); }
+    else {
+      A.oAir += 1 / 60;
+      if ((o.g || 1) > 0 && !this._aiUpdraft(o)) { // airborne: predict where it lands (its own physics, its current input held)
+        const k = o.cmd || { mx: 0 }, so = this._aiState(o), r = this._aiRun(N, so, () => [k.mx || 0, false, !!k.jumpHeld], this._aiCtx(o, false), 0, 120, true, null);
+        if (r.ok && r.spr === undefined) { const n = this._aiNodeOf(N, so); if (n >= 0) { A.T = n; return n; } } }
+      if ((o.g || 1) > 0 && A.oAir < 1.2 && A.T >= 0 && Math.hypot(this.cx(o) - this.cx(c), this.cy(o) - this.cy(c)) < this.L * 0.6) return A.T; cell = this._aiProject(N, o); }
     if (cell < 0) return A.T;
     const W = this.W;
     if (!o.ground && A.T >= 0 && cell !== A.T && ((A.T / W) | 0) === ((cell / W) | 0) && Math.abs((A.T % W) - (cell % W)) <= 1) return A.T;
