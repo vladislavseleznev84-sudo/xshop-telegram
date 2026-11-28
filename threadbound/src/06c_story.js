@@ -167,7 +167,7 @@ class Story {
     o.t += dt;
     if (o.kind === 'memory') { if ((first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 2.4) || o.t > 16) this.closeOverlay(); }
     else if (o.kind === 'epilogue') { if (first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 1.2) { o.page++; o.t = 0; if (o.page >= o.pages.length) { if (o.key === 'true') this.g.unlock('trueend'); this.g.storyFlags.ending = o.key; this.g.persist(); this.ov = { kind: 'credits', t: 0 }; } } }
-    else if (o.kind === 'credits') { if (o.t > 40 || (first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 3)) { this.ov = null; this.g.toMenu(); } }
+    else if (o.kind === 'credits') { if (o.t > 95 || (first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 3)) { this.ov = null; this.g.toMenu(); } }
   }
   closeOverlay() { const fa = this.ov && this.ov.fromAlbum; this.ov = null; if (fa) { this.g.setState('album'); return; } this.g.setState('play'); this.g.fadeIn(2); try { TBAudio.setIntensity(0.3); } catch (e) {} }
   onWin() { this.start((this.g.chapter || 1) === 1 ? 'win' : 'win' + this.g.chapter); }
@@ -196,7 +196,7 @@ class Story {
     if (o.kind === 'credits') {
       h.fillStyle = 'rgba(4,1,10,0.99)'; h.fillRect(0, 0, W, H);
       for (let i = 0; i < 60; i++) { const sx = (i * 137.5) % W, sy = (i * 71 + o.t * (6 + (i % 5) * 3)) % H; h.fillStyle = `rgba(255,240,220,${0.2 + (i % 4) * 0.12})`; h.fillRect(sx, sy, 1 + (i % 3 === 0 ? 1 : 0), 1 + (i % 3 === 0 ? 1 : 0)); }
-      const L = [['THREADBOUND', 44, '#ffe3a6'], ['Нить между нами', 18, '#e8d8ff'], ['', 0], ['Идея, мир и характеры', 13, '#9f8ad8'], ['Вы', 20, '#fff2d6'], ['', 0], ['Разработка, графика, сюжет, звук', 13, '#9f8ad8'], ['Claude', 20, '#fff2d6'], ['', 0], ['Музыка', 13, '#9f8ad8'], ['Композиции ElevenLabs Music', 18, '#fff2d6'], ['Синтезированные эффекты и ландшафты звука', 14, '#c8b8ff'], ['', 0], ['Герои', 13, '#9f8ad8'], ['Sol — свет', 20, '#ffe9a0'], ['Umbra — память', 20, '#b99cff'], ['', 0], ['Спасибо, что дошли до конца.', 20, '#fff2d6'], ['Нить — не цепь. Нить — это «мы».', 16, '#ffd98a']];
+      const L = [['THREADBOUND', 44, '#ffe3a6'], ['Нить между нами', 18, '#e8d8ff'], ['', 0], ['Идея, мир и характеры', 13, '#9f8ad8'], ['Вы', 20, '#fff2d6'], ['', 0], ['Разработка, графика, сюжет, звук', 13, '#9f8ad8'], ['Claude', 20, '#fff2d6'], ['', 0], ['Музыка', 13, '#9f8ad8'], ['Первые композиции — ElevenLabs Music', 14, '#fff2d6'], ...((window.TBMusic && TBMusic.credits || []).filter(c => c.license).flatMap(c => [[c.title + ' — ' + c.author, 15, '#fff2d6'], ['released under CC-BY 4.0 · scottbuckley.com.au', 11, '#c8b8ff']])), ['Синтезированные эффекты и голоса героев', 14, '#c8b8ff'], ['', 0], ['Герои', 13, '#9f8ad8'], ['Sol — свет', 20, '#ffe9a0'], ['Umbra — память', 20, '#b99cff'], ['', 0], ['Спасибо, что дошли до конца.', 20, '#fff2d6'], ['Нить — не цепь. Нить — это «мы».', 16, '#ffd98a']];
       let y = H + 20 - o.t * 34; for (const [txt, sz, col] of L) { if (txt) g.T(txt, W / 2, y, sz * u, col, 'center', sz > 30 ? 900 : 600); y += (sz || 14) * u + 18 * u; }
       if (o.t > 3) { h.globalAlpha = 0.5 + 0.4 * Math.sin(o.t * 4); g.T('коснись экрана', W / 2, H - 12 * u, 12 * u, '#c8b8ff', 'center', 500); h.globalAlpha = 1; }
       return;
