@@ -322,7 +322,7 @@ class Game {
     this.loadChapter(1, null); this.beginPlay(true);
   }
   continueGame() {
-    if (this.saved && this.saved.save && (this.saved.save.cp || this.saved.save.time > 5 || (this.saved.chapter || 1) > 1)) { this.loadChapter(this.saved.chapter || 1, this.saved.save); this.beginPlay(false); } else this.newGame();
+    if (this.saved && this.saved.save && (this.saved.save.cp || this.saved.save.time > 5 || (this.saved.chapter || 1) > 1)) { const ch = this.saved.chapter || 1, fresh = !this.saved.save.cp && !(this.saved.save.time > 5); this.loadChapter(ch, fresh ? null : this.saved.save); this.beginPlay(fresh && ch > 1); } else this.newGame();
   }
   // start any unlocked chapter fresh (chapter select / replay to find missing memories)
   startChapter(n) {
@@ -366,6 +366,11 @@ class Game {
     for (const b of this.bubbles) b.t += dt; this.bubbles = this.bubbles.filter((b) => b.t < b.dur);
     if (this.winT > 11 && this.winStage === 0) { this.winStage = 1; this.fadeTo = 0.0; this.finishLevel(); }
   }
+  // after a chapter is cleared, 'Continue' must lead to the NEXT chapter (fresh), not back to the end of this one
+  persistNext() {
+    const blob = { save: { cp: 0, shards: [], relics: [], levers: [], lamps: [], deaths: 0, time: 0, lore: [] }, chapter: this.chapter + 1, done: this.chaptersDone, ach: [...this.ach], flags: this.storyFlags, v: 2 };
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(blob)); this.saved = blob; this.hasSave = true; } catch (e) {}
+  }
   allShardsAll() { const d = this.chaptersDone; for (const k in d) if (d[k].shards < d[k].shardsMax) return false; return Object.keys(d).length >= 1 && Object.keys(d).length >= (LEVELS.length); }
   finishLevel() {
     const w = this.world; const total = w.save.time;
@@ -373,7 +378,8 @@ class Game {
     this.stats = { chapter: this.chapter, name: this.level.name, shards: w.shardsGot.size, shardsMax: w.shards.length, relics: w.relicsGot.size, relicsMax: w.relics.length, deaths: w.deaths, time: total, hasNext: !!LEVELS[this.chapter] };
     this.chaptersDone[this.chapter] = { shards: this.stats.shards, shardsMax: this.stats.shardsMax, relics: this.stats.relics, deaths: this.stats.deaths, time: Math.round(total) };
     if (Object.keys(this.chaptersDone).length >= 5) this.unlock('allchapters'); if (this.allShardsAll()) this.unlock('shards');
-    this.persist(); this.setState('win2'); if (this.story) this.story.cards = []; this.subs = []; this.bubbles = [];
+    this.persist(); if (LEVELS[this.chapter]) this.persistNext();
+    this.setState('win2'); if (this.story) this.story.cards = []; this.subs = []; this.bubbles = [];
   }
 
   // ───────── rendering: scene ─────────

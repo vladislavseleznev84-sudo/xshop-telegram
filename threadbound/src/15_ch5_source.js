@@ -33,7 +33,7 @@ function buildLevel5() {
   spring(39, 190, 2);                                 // light spring → island B
   rock(42, 186, 53, 187);                                  // island B (5 above ledge A)
   shard(47, 184.2, 's2');
-  plat(54, 184, 3); plat(51, 182, 3);                      // planks up to the garden
+  plat(54, 184, 3); plat(52, 182, 3); plat(51, 180, 4);                      // planks up to the garden
   // ───────── C2 · THE GARDEN OF LIGHT (floor row 180): bloom bridge + bloom ladder + secret ─────────
   air(3, 167, 60, 179); air(51, 180, 60, 181);
   cp(47, 179);                                             // cp 2
@@ -44,7 +44,7 @@ function buildLevel5() {
   air(4, 164, 10, 179);                                    // the ladder shaft up to C3
   [[7, 178], [4, 176], [8, 174], [4, 172], [8, 170], [4, 168], [8, 166]].forEach((p) => bloom(p[0], p[1], 3));
   mural(12, 179, 'Свет видит сквозь камень. Тьма — сквозь свет.');
-  air(1, 169, 2, 171); illu(3, 169, 3, 171);              // secret 1: a pocket behind a cracked wall
+  rock(3, 167, 3, 179); air(1, 169, 2, 171); illu(3, 169, 3, 171);              // secret 1: a pocket behind a cracked wall
   E({ t: 'relic', x: 1, y: 171, id: 'r1', text: 'Я помню тепло. Оно открыло глаза — и увидело мир.' });
   // ───────── C3 · THE WELL OF FALLING LIGHT (floor row 164): the first gravity zone ─────────
   air(3, 152, 60, 163); plat(4, 164, 7);
@@ -88,7 +88,7 @@ function buildLevel5() {
   spring(56, 120, 2);
   rock(47, 116, 51, 117);                                  // Q2
   spring(47, 115, 2);
-  air(62, 118, 63, 120); E({ t: 'gate', x: 61, y: 118, w: 1, h: 3 });   // secret 2: shadow gate
+  air(61, 118, 63, 120); E({ t: 'gate', x: 61, y: 118, w: 1, h: 3 });   // secret 2: shadow gate
   E({ t: 'relic', x: 62, y: 120, id: 'r3', text: 'Мы вернёмся. Мы обязательно вернёмся.' });
   mural(58, 120, 'Тень проходит там, где свет отступает.');
   // ───────── C6 · THE REST (floor row 111): a quiet balcony under the stars ─────────
@@ -127,12 +127,12 @@ function buildLevel5() {
   E({ t: 'door', x: 20, y: 81, w: 1, h: 3, ch: 'c8c' }); E({ t: 'door', x: 20, y: 77, w: 1, h: 2, ch: 'c8c' });
   shard(30, 82.4, 's11'); shard(48, 78.2, 's12');
   cp(55, 83);                                              // cp 11
-  cp(7, 83);                                               // cp 12
+  cp(4, 83);                                               // cp 12
   // ───────── C9 · THE GRAVITY STAIRCASE (floor row 62) ─────────
   air(3, 44, 60, 76); air(3, 62, 9, 83);
   rock(10, 67, 60, 76);
   E({ t: 'lift', x: 6, y: 84, w: 4, x2: 6, y2: 62, auto: true, oneway: true, speed: 44, pause: 2.4 });
-  air(6, 84, 9, 85);                                       // the lift's pit
+  air(6, 84, 9, 84);                                       // the lift's pit
   rock(10, 62, 25, 66);                                    // G0
   cp(12, 61);                                              // cp 13
   rock(18, 50, 38, 54); grav(20, 55, 6, 7);                // stage 1 column + ceiling
@@ -144,11 +144,11 @@ function buildLevel5() {
   cp(58, 51);                                              // cp 15
   // ───────── C10 · THE SOURCE ─────────
   for (let y = 6; y <= 29; y++) for (let x = 0; x < W; x++) { const a = (x - 40) / 20.5, b = (y - 19) / 13.5; if (a * a + b * b <= 1) set(x, y, T_AIR); }
-  air(48, 30, 51, 49); air(48, 52, 51, 53);
+  air(48, 30, 51, 49); air(48, 52, 51, 52);
   E({ t: 'lift', x: 48, y: 52, w: 4, x2: 48, y2: 30, auto: true, oneway: true, speed: 40, pause: 3 });
   rock(35, 29, 45, 29); rock(37, 28, 43, 28); rock(39, 27, 41, 27);
   shard(30, 27, 's13'); shard(50, 24, 's14');
-  cp(50, 29);                                              // cp 16
+  cp(47, 29);                                              // cp 16
   E({ t: 'exit', x: 40, y: 25, ending: true });
 
   const start = { sol: { x: 6 * TS, y: 193 * TS }, umbra: { x: 8.5 * TS, y: 193 * TS } };
@@ -159,7 +159,24 @@ function buildLevel5() {
       [50, 126, 43, 111, 'spring chain C5 (three springs)'],
       [22, 98, 33, 98, 'lift H1 C7'], [46, 98, 52, 92, 'lift V1 C7'],
       [8, 84, 8, 62, 'lift C8→C9'], [19, 62, 46, 52, 'gravity staircase C9 (two flips)'], [49, 52, 49, 30, 'lift to the Source'],
-    ], help: {} };
+    ], help: {
+      1: 'Вперёд, через шипы. Умбра — ниже: Соль наверху держит кнопку нити, и она подтянется. Пружина — бегом.',
+      2: 'Цветы спят. ✦ Соль будит их рядом — мост и лестница вырастут навсегда.',
+      3: 'Шагни в поток света — он перевернёт мир. Иди по потолку мимо стены, потом ⇄ и веди второго.',
+      4: 'Шипы можно перейти только по потолку. Прыжок на потолке уходит вниз. ⚓ — пусть напарник ждёт.',
+      5: 'Лестницу света — вверх. Дальше будет кристалл-резонатор.',
+      6: 'Один встаёт на уступ, другой остаётся внизу (⚓): нить пройдёт сквозь кристалл — дверь откроется.',
+      7: 'Три пружины подряд: прыгай на каждую и держи направление.',
+      8: 'Отдохните. Огонь памяти — и ступени наверх слева.',
+      9: 'Острова движутся сами. Подожди свой — и шагни.',
+      10: 'Подъёмник справа. Ступай на него, когда он вернётся.',
+      11: 'Взойди на пьедестал света — он поднимет к потолку. Другой остаётся внизу (⚓), потом снова «следовать».',
+      12: 'Подъёмник света — слева. Заходите оба.',
+      13: 'Шагни в поток — потолок станет полом. Выходи на уступ за ним.',
+      14: 'Второй поток. Прыгай через выступ на потолке.',
+      15: 'Подъёмник к Источнику. Он совсем рядом.',
+      16: 'Подойдите к Сердцу — вместе.',
+    } };
 }
 LEVELS[4] = buildLevel5;
 
@@ -221,6 +238,14 @@ PROP_STYLES.source = (h, tx, ty, t, r) => {
       ctx.globalAlpha = 1;
     }
   }
+  if (tx === 2 && ty === 3) {                                // resonator crystals: a faint halo and a light of their own, so they read even when silent
+    for (const e of h.lv.ents) if (e.t === 'sensor') {
+      const cx = (e.x + e.w / 2) * 16, cy = (e.y + e.h / 2) * 16, rx = e.w * 8 + 6, ry = e.h * 8 + 5;
+      ctx.globalAlpha = 0.55;
+      for (let a = 0; a < 6.2832; a += 0.12) R(ctx, Math.round(cx + Math.cos(a) * rx), Math.round(cy + Math.sin(a) * ry), 1, 1, '#9af0ff');
+      ctx.globalAlpha = 1; h.lv.decor.push({ x: cx, y: cy, col: '#7af0ff', glow: 1 });
+    }
+  }
   // The Heart of the World above its pedestal (drawn once, lit by the exit light)
   if (tx === 40 && ty === 24) {
     const hx = x0 + 8, hy = y0 + 4;
@@ -229,9 +254,11 @@ PROP_STYLES.source = (h, tx, ty, t, r) => {
     for (let i = 0; i < 12; i++) { const an = i / 12 * 6.2832, len = i % 2 ? 22 : 34; for (let d = 14; d < len; d += 2) { ctx.globalAlpha = 0.55 * (1 - d / 40); R(ctx, Math.round(hx + Math.cos(an) * d), Math.round(hy + Math.sin(an) * d), 1, 1, i % 3 ? '#fff4c0' : '#c8b0ff'); } }
     ctx.globalAlpha = 1;
     const hrt = ['..###..###..', '.#####.#####.', '#############', '#############', '.###########.', '..#########..', '...#######...', '....#####....', '.....###.....', '......#......'];
-    const ox = hx - 6, oy = hy - 7;
-    hrt.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') { const left = i < 6; const c = j < 3 ? (left ? '#fff6d0' : '#e0d0ff') : (left ? '#ffd46a' : '#a78cff'); R(ctx, ox + i, oy + j, 1, 1, c); } });
-    R(ctx, ox + 2, oy + 1, 2, 1, '#ffffff'); R(ctx, ox + 3, oy + 2, 1, 1, '#ffffff'); R(ctx, ox + 8, oy + 1, 2, 1, '#ffffff');
+    const ox = hx - 13, oy = hy - 14;
+    const cell = (i, j, c) => R(ctx, ox + i * 2, oy + j * 2, 2, 2, c);
+    hrt.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { const ni = i + dx, nj = j + dy; if (!(hrt[nj] && hrt[nj][ni] === '#')) R(ctx, ox + i * 2 + dx * 2, oy + j * 2 + dy * 2, 2, 2, '#2a0a5e'); } });
+    hrt.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') { const left = i < 6; cell(i, j, j < 3 ? (left ? '#ffc24a' : '#b090ff') : (left ? '#ff8a1a' : '#6a3ad8')); } });
+    cell(2, 1, '#ffffff'); cell(3, 2, '#ffffff'); cell(8, 1, '#ffffff'); cell(5, 4, '#fff6d0'); cell(7, 4, '#e8dcff');
     for (let i = 0; i < 26; i++) { const an = i * 2.4, rr = 18 + (i * 7) % 22; R(ctx, Math.round(hx + Math.cos(an) * rr), Math.round(hy + Math.sin(an) * rr * 0.8), 1, 1, i % 2 ? '#ffffff' : '#ffd98a'); }
     for (let i = 0; i < 8; i++) { const an = i / 8 * 6.2832; h.lv.decor.push({ x: hx + Math.cos(an) * 20, y: hy + Math.sin(an) * 15, col: i % 2 ? '#ffe9a0' : '#d8c4ff', glow: 1 }); }
     h.lv.decor.push({ x: hx, y: hy, col: '#ffffff', glow: 1 });
@@ -319,7 +346,7 @@ function sourceBG(o, cfg) {
 }
 BG_THEMES.X1 = (o) => sourceBG(o, { haze: 6, hazeA: '55', wash: 0, rings: 2, stars: 120, sparkles: 10, aurora: 2, auroraA: '24', falls: 5, crystals: 5, isles: 6, base: 0.3, fgDark: 0.6 });
 BG_THEMES.X2 = (o) => sourceBG(o, { haze: 8, hazeA: '60', wash: 0.05, rings: 3, stars: 80, sparkles: 9, aurora: 3, auroraA: '2c', falls: 7, crystals: 7, isles: 7, base: 0.36, fgDark: 0.55 });
-BG_THEMES.X3 = (o) => sourceBG(o, { haze: 10, hazeA: '80', wash: 0.22, rings: 3, stars: 50, sparkles: 14, aurora: 3, auroraA: '38', falls: 9, crystals: 6, isles: 6, base: 0.52, fgDark: 0.25 });
+BG_THEMES.X3 = (o) => sourceBG(o, { haze: 10, hazeA: '80', wash: 0.12, rings: 3, stars: 50, sparkles: 14, aurora: 3, auroraA: '38', falls: 9, crystals: 6, isles: 6, base: 0.52, fgDark: 0.25 });
 
 // ═════════════════════════════ STORY: the choice ═════════════════════════════
 Object.assign(STORY_DATA.memories, {

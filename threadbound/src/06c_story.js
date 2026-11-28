@@ -170,7 +170,7 @@ class Story {
     else if (o.kind === 'credits') { if (o.t > 40 || (first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 3)) { this.ov = null; this.g.toMenu(); } }
   }
   closeOverlay() { this.ov = null; this.g.setState('play'); this.g.fadeIn(2); try { TBAudio.setIntensity(0.3); } catch (e) {} }
-  onWin() { this.start('win'); }
+  onWin() { this.start((this.g.chapter || 1) === 1 ? 'win' : 'win' + this.g.chapter); }
   skipIntro() {
     const w = this.w, g = this.g; if (!this.seq || this.seq.id !== 'intro') return false;
     this.seq = null; this.hug = null; w.script = null; w.follow = true; w.sol.asleep = w.umbra.asleep = 0; w.chars.forEach((c) => { c.emoteKind = null; c.emoteT = 0; });

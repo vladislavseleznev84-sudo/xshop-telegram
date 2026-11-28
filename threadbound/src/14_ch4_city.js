@@ -27,7 +27,7 @@ function buildLevel4() {
   E({ t: 'shard', x: 14.5, y: 166, id: 's1' });
   E({ t: 'cp', x: 19, y: 169, id: 1 });
   E({ t: 'sign', x: 22, y: 169, text: 'Дождись платформы, встаньте на неё оба — и не прыгайте раньше времени' });
-  E({ t: 'lift', x: 24, y: 170, w: 4, x2: 30, y2: 170, auto: true, speed: 44, pause: 1.8 });   // MOVER 1 (horizontal)
+  E({ t: 'lift', x: 24, y: 170, w: 4, x2: 30, y2: 170, auto: true, speed: 44, pause: 2.8 });   // MOVER 1 (horizontal)
   E({ t: 'shard', x: 28, y: 166, id: 's2' });
   E({ t: 'mural', x: 38, y: 169, text: 'Город над облаками жил светом Сердца мира. Он горел — пока не пришла Тишина.' });
   // ═════════ C2 · LIFT SHAFT (170 → 154) — vertical movers ═════════
@@ -35,8 +35,8 @@ function buildLevel4() {
   air(44, 150, 57, 161);
   brick(48, 154, 57, 155);                                         // upper landing (nook with a shard)
   rock(58, 150, 61, 158);
-  E({ t: 'lift', x: 58, y: 170, w: 4, x2: 58, y2: 162, auto: true, oneway: true, speed: 40, pause: 1.8 });   // V1
-  E({ t: 'lift', x: 44, y: 162, w: 4, x2: 44, y2: 154, auto: true, oneway: true, speed: 40, pause: 1.8 });   // V2
+  E({ t: 'lift', x: 58, y: 170, w: 4, x2: 58, y2: 162, auto: true, oneway: true, speed: 40, pause: 2.8 });   // V1
+  E({ t: 'lift', x: 44, y: 162, w: 4, x2: 44, y2: 154, auto: true, oneway: true, speed: 40, pause: 2.8 });   // V2
   E({ t: 'sign', x: 53, y: 169, text: 'Лифты ходят вверх и вниз. Заходи, когда платформа рядом' });
   E({ t: 'cp', x: 52, y: 161, id: 2 });
   E({ t: 'shard', x: 52, y: 152, id: 's3' });
@@ -49,7 +49,7 @@ function buildLevel4() {
   E({ t: 'saw', x: 20, y: 153, x2: 20, y2: 151, speed: 20, phase: 0.5 });
   E({ t: 'shard', x: 30.5, y: 150, id: 's4' });
   E({ t: 'mural', x: 16, y: 153, text: 'Хранители построили город вокруг Сердца. Каждый механизм — его пульс.' });
-  E({ t: 'lift', x: 4, y: 154, w: 4, x2: 10, y2: 139, auto: true, speed: 56, pause: 1.4 });                // MOVER (diagonal)
+  E({ t: 'lift', x: 4, y: 154, w: 4, x2: 10, y2: 139, auto: true, speed: 56, pause: 2.6 });                // MOVER (diagonal)
   // ═════════ C4 · THE PRESS HALL (floor 139) — presses ═════════
   air(14, 134, 57, 138); air(48, 119, 57, 138);
   E({ t: 'cp', x: 16, y: 138, id: 4 });
@@ -73,7 +73,7 @@ function buildLevel4() {
   E({ t: 'sign', x: 38, y: 123, text: 'Рычаг откроет дверь насовсем — для обоих' });
   E({ t: 'mural', x: 28, y: 123, text: 'Они не бежали. Хранители стояли у Сердца до самого конца.' });
   E({ t: 'shard', x: 24, y: 121, id: 's6' });
-  E({ t: 'lift', x: 5, y: 124, w: 4, x2: 5, y2: 109, auto: true, oneway: true, speed: 44, pause: 2.2 });    // elevator up
+  E({ t: 'lift', x: 5, y: 124, w: 4, x2: 5, y2: 109, auto: true, oneway: true, speed: 44, pause: 2.8 });    // elevator up
   // ═════════ C6 · THE FOUNDRY RUN (floor 109) — timed lever ═════════
   air(4, 104, 8, 123); air(9, 104, 57, 108);
   air(28, 109, 29, 110); spikes(28, 111, 29);
@@ -92,6 +92,7 @@ function buildLevel4() {
   E({ t: 'cp', x: 44, y: 93, id: 7 });
   E({ t: 'sign', x: 26, y: 93, text: 'Резонатор. Встаньте по РАЗНЫЕ стороны колонны — нить зазвучит, и платформа поднимется' });
   E({ t: 'sensor', x: 17, y: 77, w: 2, h: 17, ch: 'res1' });
+  E({ t: 'sensor', x: 24, y: 74, w: 1, h: 5, ch: 'res1' });          // exit pylon: keeps the lift waiting until both have stepped off
   E({ t: 'lift', x: 14, y: 94, w: 8, x2: 14, y2: 79, ch: 'res1', speed: 40, pause: 4 });
   E({ t: 'gate', x: 12, y: 89, w: 1, h: 5 });                      // SECRET 2: shadow gate (Umbra's shade)
   E({ t: 'relic', x: 7, y: 93, id: 'r2', text: 'Хранители пели над Сердцем и плакали. Они знали, что делают.' });
@@ -99,15 +100,15 @@ function buildLevel4() {
   // ═════════ C8 · THE GEAR GAUNTLET (floor 79) — mover + saws ═════════
   air(14, 74, 57, 78);
   air(30, 79, 45, 82); spikes(30, 83, 45);
-  E({ t: 'cp', x: 24, y: 78, id: 8 });
-  E({ t: 'lift', x: 30, y: 79, w: 4, x2: 42, y2: 79, auto: true, speed: 46, pause: 1.8 });
+  E({ t: 'cp', x: 27, y: 78, id: 8 });
+  E({ t: 'lift', x: 30, y: 79, w: 4, x2: 42, y2: 79, auto: true, speed: 46, pause: 2.8 });
   E({ t: 'shard', x: 38, y: 75, id: 's9' });
   E({ t: 'cp', x: 47, y: 78, id: 9 });
   E({ t: 'saw', x: 50, y: 78, x2: 50, y2: 76, speed: 30, phase: 0 });
   E({ t: 'saw', x: 54, y: 78, x2: 54, y2: 76, speed: 30, phase: 1 });
   E({ t: 'shard', x: 52, y: 77, id: 's10' });
   E({ t: 'sign', x: 48, y: 78, text: 'Лезвия быстрее. Между ними есть тихое место — встань там и дождись' });
-  E({ t: 'lift', x: 58, y: 79, w: 4, x2: 58, y2: 64, auto: true, oneway: true, speed: 46, pause: 2 });
+  E({ t: 'lift', x: 58, y: 79, w: 4, x2: 58, y2: 64, auto: true, oneway: true, speed: 46, pause: 2.8 });
   // ═════════ C9 · THE CISTERN OF LAMPS (floor 64) — dark hall, light & lanterns ═════════
   air(15, 49, 57, 63); air(9, 59, 14, 63); air(5, 41, 8, 63);
   E({ t: 'cp', x: 56, y: 63, id: 10 });
@@ -126,29 +127,29 @@ function buildLevel4() {
   E({ t: 'door', x: 14, y: 59, w: 1, h: 5, ch: 'lamps9' });
   E({ t: 'mural', x: 12, y: 63, text: 'Две половины. Свет — одной, память — другой. Нить — между. Найдите друг друга.' });
   E({ t: 'cp', x: 10, y: 63, id: 12 });
-  E({ t: 'lift', x: 5, y: 64, w: 4, x2: 5, y2: 40, auto: true, oneway: true, speed: 54, pause: 2.4 });    // the great elevator
+  E({ t: 'lift', x: 5, y: 64, w: 4, x2: 5, y2: 40, auto: true, oneway: true, speed: 54, pause: 2.8 });    // the great elevator
   // ═════════ C10 · THE HALL OF THE SPLIT (floor 40, dais 26) — everything together ═════════
   air(5, 12, 58, 39);
   brick(9, 40, 18, 40); brick(46, 40, 58, 40);
   air(19, 40, 45, 45); spikes(19, 46, 45);
   E({ t: 'cp', x: 12, y: 39, id: 13 });
-  E({ t: 'lift', x: 9, y: 40, w: 4, x2: 9, y2: 27, auto: true, oneway: true, speed: 44, pause: 3.2 });     // left tower (SECRET 3)
-  brick(5, 24, 8, 25);
-  E({ t: 'relic', x: 6, y: 23, id: 'r3', text: 'Нить не рвалась. Её растянули — чтобы вы смогли дойти друг до друга.' });
+  E({ t: 'lift', x: 15, y: 40, w: 4, x2: 15, y2: 27, auto: true, oneway: true, speed: 44, pause: 3.2 });     // left tower (SECRET 3)
+  brick(11, 24, 14, 25);
+  E({ t: 'relic', x: 12, y: 23, id: 'r3', text: 'Нить не рвалась. Её растянули — чтобы вы смогли дойти друг до друга.' });
   E({ t: 'sign', x: 15, y: 39, text: 'Резонаторы ведут через пропасть. Идите вдвоём, держа нить между ними' });
   E({ t: 'lift', x: 19, y: 40, w: 7, x2: 39, y2: 40, ch: 'res3', speed: 40, pause: 4 });                  // the thread bridge
-  [22, 26, 30, 34, 38, 42].forEach((x) => E({ t: 'sensor', x, y: 36, w: 1, h: 4, ch: 'res3' }));
+  [22, 26, 30, 34, 38, 42, 48].forEach((x) => E({ t: 'sensor', x, y: 36, w: 1, h: 4, ch: 'res3' }));
   E({ t: 'shard', x: 32, y: 36, id: 's12' });
   E({ t: 'cp', x: 48, y: 39, id: 14 });
-  E({ t: 'lift', x: 55, y: 40, w: 4, x2: 55, y2: 26, auto: true, oneway: true, speed: 44, pause: 2.4 });  // right tower up to the dais
+  E({ t: 'lift', x: 55, y: 40, w: 4, x2: 55, y2: 26, auto: true, oneway: true, speed: 44, pause: 2.8 });  // right tower up to the dais
   brick(29, 26, 54, 28);                                           // the dais
-  brick(36, 20, 40, 20); brick(46, 20, 50, 20);                    // beams the pistons hang from
-  E({ t: 'cp', x: 53, y: 25, id: 15 });
-  E({ t: 'sign', x: 54, y: 25, text: 'Последний путь к Сердцу. Поршни и лезвие — те же правила' });
-  E({ t: 'press', x: 47, y: 21, w: 3, h: 1, drop: 4, period: 4.4, phase: 0 });
-  E({ t: 'saw', x: 42, y: 25, x2: 42, y2: 23, speed: 30, phase: 0 });
-  E({ t: 'press', x: 37, y: 21, w: 3, h: 1, drop: 4, period: 4.4, phase: 0.5 });
-  E({ t: 'shard', x: 44.5, y: 23, id: 's13' });
+  brick(38, 20, 42, 20); brick(48, 20, 52, 20);                    // beams the pistons hang from
+  E({ t: 'cp', x: 54, y: 25, id: 15 });
+  E({ t: 'sign', x: 53, y: 25, text: 'Последний путь к Сердцу. Поршни и лезвие — те же правила' });
+  E({ t: 'press', x: 49, y: 21, w: 3, h: 1, drop: 4, period: 4.4, phase: 0 });
+  E({ t: 'saw', x: 45, y: 25, x2: 45, y2: 23, speed: 30, phase: 0 });
+  E({ t: 'press', x: 39, y: 21, w: 3, h: 1, drop: 4, period: 4.4, phase: 0.5 });
+  E({ t: 'shard', x: 47, y: 23, id: 's13' });
   brick(34, 25, 35, 25); brick(33, 23, 33, 25);                    // east step + pedestal (Umbra: floor→step→pedestal)
   brick(29, 25, 30, 25); brick(31, 23, 31, 25);                    // west step + pedestal
   E({ t: 'plate', x: 31, y: 22, ch: 'heart', all: true });         // a hand on each half of the Heart
@@ -156,7 +157,8 @@ function buildLevel4() {
   E({ t: 'exit', x: 32, y: 21 });
 
   // lift rest positions are recesses (1 tile deep) so heroes stand ON the platform, not on the floor tile beside it
-  [[58, 170, 61], [4, 154, 7], [5, 124, 8], [14, 94, 21], [58, 79, 61], [5, 64, 8], [9, 40, 12], [55, 40, 58]].forEach(([x1, y, x2]) => air(x1, y, x2, y));
+  [[58, 170, 61], [4, 154, 7], [5, 124, 8], [14, 94, 21], [58, 79, 61], [5, 64, 8], [15, 40, 18], [55, 40, 58]].forEach(([x1, y, x2]) => air(x1, y, x2, y));
+  brick(24, 171, 27, 171); brick(30, 80, 33, 80); brick(19, 41, 25, 41);   // 1-tile pockets under the movers' resting spots (the follower AI treats them as ground and steps aboard)
   air(58, 59, 61, 78);                                              // C8 exit lift shaft up to the cistern floor level
 
   const start = { sol: { x: 6 * TS, y: 169 * TS }, umbra: { x: 8.5 * TS, y: 169 * TS } };
@@ -328,7 +330,7 @@ TILE_TEX.city = (col, X, Y, depth, e, top, z, nv, t) => {
       wrap((dx, dy) => {
         for (let k = 0; k < h; k++) { const ww = Math.max(2, Math.round(w * (1 - k / h) * (1 - k / h * 0.4))); R(c, x + dx - ww / 2, y + dy + k, ww, 1, mix(col, z.void, k / h * 0.6)); }
         R(c, x + dx - w / 2, y + dy - 2, w, 3, lit);
-        let tx = x + dx - w / 2 + 4; while (tx < x + dx + w / 2 - 8) { const tw = 6 + ((tx * 7) | 0) % 7, th = 14 + ((tx * 13) | 0) % 40; R(c, tx, y + dy - 2 - th, tw, th, col); R(c, tx, y + dy - 2 - th, 1, th, lit); if (th > 26) { for (let k = 0; k < 4; k++) R(c, tx + (k & 1) * 3 + 1, y + dy - 6 - k * 6 + ((tx | 0) % 3), 1, 2, z.accent); R(c, tx + (tw >> 1), y + dy - 2 - th - 4, 1, 4, lit); } tx += tw + 3 + ((tx * 3) | 0) % 6; }
+        let tx = x + dx - w / 2 + 4; while (tx < x + dx + w / 2 - 8) { const tw = 6 + Math.abs((tx * 7) | 0) % 7, th = 14 + Math.abs((tx * 13) | 0) % 40; R(c, tx, y + dy - 2 - th, tw, th, col); R(c, tx, y + dy - 2 - th, 1, th, lit); if (th > 26) { for (let k = 0; k < 4; k++) R(c, tx + (k & 1) * 3 + 1, y + dy - 6 - k * 6 + (Math.abs(tx | 0) % 3), 1, 2, z.accent); R(c, tx + (tw >> 1), y + dy - 2 - th - 4, 1, 4, lit); } tx += tw + 3 + Math.abs((tx * 3) | 0) % 6; }
       });
     }
     // arch: aqueduct arcades, columns and chains (between far and mid)

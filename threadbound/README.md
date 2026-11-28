@@ -14,3 +14,7 @@
 - `cd tools && node input_check.js && node audio_check.js` — управление и звук
 - `node tools/e2e.cjs`, `node tools/multitouch.cjs` — браузер (Playwright): сюжет, концовки, сохранения, мультитач, FPS
 - `backup/threadbound-v0.1.html` — резервная копия предыдущей версии
+
+## Главы и разработка
+- Каждая глава — один файл `src/1N_*.js` (уровень + тема + сюжет). Руководство для авторов глав: `docs/ENGINE.md`.
+- Все тесты: `node tools/mech.cjs`, `node tools/puzzles.cjs`, `node tools/chN_check.cjs` (N=2..5), `node tools/reach_all.cjs N sol|umbra`, `node tools/e2e.cjs`, `node tools/chapters_e2e.cjs`, `node tools/continue_test.cjs`, `node tools/multitouch.cjs`, `node tools/music_test.cjs`, `node tools/perf_chapters.cjs`.
