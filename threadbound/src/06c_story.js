@@ -125,8 +125,8 @@ class Story {
     switch (st.a) {
       case 'wait': return st.dur;
       case 'sub': g.subs.push({ text: st.text, t: 0, dur: st.dur || 3, col: st.col }); return st.wait || 0;
-      case 'bubble': g.bubbles.push({ who: st.who, icon: st.icon, t: 0, dur: st.dur || 1.5 }); return 0;
-      case 'emote': who(st.who).forEach((c) => { c.emoteKind = st.kind; c.emoteT = st.dur; if (st.kind === 'joy') this.g.parts.burst(w.cx(c), c.y - 4, 6, '#ffe9a0', 40, 0.8, -20, true); }); return 0;
+      case 'bubble': g.bubbles.push({ who: st.who, icon: st.icon, t: 0, dur: st.dur || 1.5 }); g.voice(st.who, { '!': 'gasp', '?': 'think', heart: 'hug', spark: 'wow', sweat: 'worry', dots: 'hum', note: 'hum', up: 'joy' }[st.icon] || 'joy', { vol: 0.8 }); return 0;
+      case 'emote': who(st.who).forEach((c) => { g.voice(c.id, { joy: 'giggle', worry: 'worry', hug: 'hug', sit: 'yawn', look: 'think' }[st.kind] || 'joy', { vol: 0.75 }); c.emoteKind = st.kind; c.emoteT = st.dur; if (st.kind === 'joy') this.g.parts.burst(w.cx(c), c.y - 4, 6, '#ffe9a0', 40, 0.8, -20, true); }); return 0;
       case 'lock': g.lock = Math.max(g.lock, st.dur); return 0;
       case 'zoom': g.camZoomT = st.z; return 0;
       case 'boost': this.boost = { v: st.v, t: st.dur, d: st.dur }; return 0;

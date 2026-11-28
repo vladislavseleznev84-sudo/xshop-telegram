@@ -1477,6 +1477,7 @@ class Game {
     const st = this.state, ov = this.story && this.story.ov;
     let want = 'menu';
     if (st === 'play' || st === 'pause' || st === 'edit') want = this.chapter === 1 ? 'cave' : 'synth';
+    if (TBMusic.sceneTrack) { const sc = TBMusic.sceneTrack({ state: st, chapter: this.chapter, returnTo: this.returnTo, ov: ov && ov.kind, row: this.world ? this.world.cy(this.world.a) / TS : 0 }); if (sc) want = sc; }
     else if (st === 'win' || st === 'win2') want = 'menu';
     else if (st === 'story') want = ov && ov.kind === 'memory' ? 'memory' : (ov ? 'menu' : 'cave');
     else if (st === 'settings') want = this.returnTo === 'pause' ? 'cave' : 'menu';
@@ -1487,6 +1488,7 @@ class Game {
       if (want === 'menu') TBMusic.play('menu', { vol: 1, fade: 3, only: true });
       else if (want === 'cave') TBMusic.play('cave', { vol: 1, fade: prev === 'memory' ? 3.5 : 3, only: true });
       else if (want === 'synth') { TBMusic.stopAll(3); TBAudio.setSynthMusic(true); TBAudio.setBiome(this.level.biome || 'cave'); }
+      else if (want !== 'menu' && want !== 'cave' && want !== 'memory') TBMusic.play(want, { vol: 1, fade: 3, only: true });
       else if (want === 'memory') TBMusic.play('memory', { vol: 1, fade: 2, only: true });
     }
     if (duck !== this._mDuck) { this._mDuck = duck; TBMusic.duck(duck, 0.5); }
@@ -1571,6 +1573,8 @@ class Game {
     const h = this.resolveHint(); this.hintOv = { tier, text: h.text, target: h.target, who: h.who, until: this.t + (tier === 1 ? 14 : 20), t0: this.t };
     TBAudio.play('ui_ok', { pitch: 1.2, vol: 0.7 }); this.hintsUsed = (this.hintsUsed || 0) + 1;
   }
+  // hero voices (wordless reaction sounds): TBAudio.voice(who, kind, opts) — kinds: jump land hurt death pulse shade shard joy hug worry swap spring effort rescue cheer yawn hum gasp call giggle wow think
+  voice(who, kind, opts) { try { if (TBAudio.voice) TBAudio.voice(who, kind, opts); } catch (e) {} }
   _idleAnim(c, dt) { c.animT += dt; c.anim = 'idle'; }
   menuCam(dt) {
     const w = this.world; const tx = clamp(w.lv.start.sol.x - this.VW * 0.3 + Math.sin(this.t * 0.2) * 14, 0, w.W * TS - this.VW);
@@ -1601,29 +1605,29 @@ class Game {
     for (const e of evs) {
       switch (e.type) {
         case 'step': A.play('step', { pan: pan(e.x), vol: e.c === 'sol' ? 0.55 : 0.45, pitch: e.c === 'sol' ? 1 : 0.8 }); if (Math.random() < 0.4) P.add({ x: e.x + 4, y: w[e.c].y + 11, vx: (Math.random() - 0.5) * 8, vy: -6, life: 0.4, col: '#a58a7a', size: 1, add: false }); break;
-        case 'jump': A.play(e.c === 'sol' ? 'jump_sol' : 'jump_umbra', { pan: pan(e.x) }); break;
-        case 'land': A.play('land', { vol: clamp(e.v, 0.2, 1), pan: pan(e.x) }); for (let i = 0; i < 4; i++) P.add({ x: e.x + 4, y: e.y + 11, vx: (Math.random() - 0.5) * 40, vy: -8 - Math.random() * 10, life: 0.4, col: '#b79a86', size: 1, add: false, drag: 2 }); break;
-        case 'pulse': A.play('pulse'); P.burst(e.x, e.y, 18, '#ffe9a0', 90, 0.7, 0, true); break;
-        case 'shade': A.play('shade'); P.burst(w.cx(w.umbra), w.cy(w.umbra), 14, '#9a63ff', 50, 0.8, 0, true); break;
-        case 'lever': A.play('lever'); this.unlockLater = 0; break;
+        case 'jump': A.play(e.c === 'sol' ? 'jump_sol' : 'jump_umbra', { pan: pan(e.x) }); if (Math.random() < 0.45) this.voice(e.c, 'jump', { pan: pan(e.x) }); break;
+        case 'land': A.play('land', { vol: clamp(e.v, 0.2, 1), pan: pan(e.x) }); if (e.v > 0.85) this.voice(e.c, 'land', { vol: e.v }); for (let i = 0; i < 4; i++) P.add({ x: e.x + 4, y: e.y + 11, vx: (Math.random() - 0.5) * 40, vy: -8 - Math.random() * 10, life: 0.4, col: '#b79a86', size: 1, add: false, drag: 2 }); break;
+        case 'pulse': A.play('pulse'); this.voice('sol', 'pulse'); P.burst(e.x, e.y, 18, '#ffe9a0', 90, 0.7, 0, true); break;
+        case 'shade': A.play('shade'); this.voice('umbra', 'shade'); P.burst(w.cx(w.umbra), w.cy(w.umbra), 14, '#9a63ff', 50, 0.8, 0, true); break;
+        case 'lever': A.play('lever'); this.voice(w.a.id, 'effort'); this.unlockLater = 0; break;
         case 'plate': A.play('plate', { vol: e.on ? 0.9 : 0.5 }); break;
         case 'door': A.play('door'); w.shake = Math.max(w.shake, 0.25); break;
         case 'lantern': A.play('lantern'); P.burst(e.x, e.y, 16, '#ffc27a', 60, 0.9, -20, true); break;
-        case 'shard': A.play('shard'); P.burst(e.x, e.y, 14, '#fff2b8', 70, 0.8, 0, true); this.toasts.push({ title: 'Осколок света', text: w.shardsGot.size + ' / ' + w.shards.length, t: 0, dur: 1.8, small: true }); break;
+        case 'shard': A.play('shard'); this.voice(Math.random() < 0.5 ? 'sol' : 'umbra', Math.random() < 0.7 ? 'joy' : 'wow', { vol: 0.8 }); P.burst(e.x, e.y, 14, '#fff2b8', 70, 0.8, 0, true); this.toasts.push({ title: 'Осколок света', text: w.shardsGot.size + ' / ' + w.shards.length, t: 0, dur: 1.8, small: true }); break;
         case 'relic': A.play('relic'); P.burst(e.x, e.y, 30, '#d9c8ff', 80, 1.2, 0, true); this.persist(); if (w.relicsGot.size >= 3) this.unlock('secret'); break;
         case 'checkpoint': A.play('checkpoint'); P.burst(e.x, e.y, 18, '#ffd27a', 50, 1, -10, true); this.persist(); this.toasts.push({ title: 'Огонь памяти', text: 'Прогресс сохранён', t: 0, dur: 1.8, small: true }); break;
-        case 'death': A.play('death'); P.burst(e.x, e.y, 26, '#ff7a8a', 90, 0.9, 120, true); break;
+        case 'death': A.play('death'); this.voice(e.c, 'death'); this.voice(e.c === 'sol' ? 'umbra' : 'sol', 'gasp'); P.burst(e.x, e.y, 26, '#ff7a8a', 90, 0.9, 120, true); break;
         case 'respawn': A.play('respawn'); this.snapCam(); this.rope.ready = false; break;
-        case 'swap': A.play('swap'); break;
+        case 'swap': A.play('swap'); this.voice(e.to, 'swap', { vol: 0.7 }); break;
         case 'follow': A.play('ui', { pitch: e.on ? 1.2 : 0.8 }); this.toasts.push({ title: e.on ? 'Напарник следует' : 'Напарник ждёт', text: '', t: 0, dur: 1.2, small: true }); break;
         case 'crumble': A.play('crumble', { pan: pan(e.x) }); break;
         case 'lift': A.play('lift'); break;
-        case 'win': A.play('win'); break;
-        case 'spring': A.play('jump_sol', { pitch: 1.6, vol: 0.9 }); P.burst(e.x, e.y, 8, '#ffb8ff', 50, 0.5, 60, true); this._springs = (this._springs || 0) + 1; if (this._springs >= 30) this.unlock('springs'); break;
+        case 'win': A.play('win'); this.voice('sol', 'cheer'); setTimeout(() => this.voice('umbra', 'cheer'), 250); break;
+        case 'spring': this.voice(Math.random() < 0.5 ? 'sol' : 'umbra', 'spring', { vol: 0.9 }); A.play('jump_sol', { pitch: 1.6, vol: 0.9 }); P.burst(e.x, e.y, 8, '#ffb8ff', 50, 0.5, 60, true); this._springs = (this._springs || 0) + 1; if (this._springs >= 30) this.unlock('springs'); break;
         case 'press': A.play('crumble', { vol: 0.9 }); w.shake = Math.max(w.shake, 0.3); P.burst(e.x, e.y, 6, '#c8c8d8', 40, 0.4, 80, false); break;
         case 'sensor': A.play('lantern', { pitch: 1.4 }); P.burst(e.x, e.y, 14, '#9af0ff', 60, 0.8, -10, true); break;
         case 'gravflip': A.play('shade', { vol: 0.8, pitch: 1.3 }); P.burst(e.x, e.y, 12, '#c8a0ff', 60, 0.7, 0, true); break;
-        case 'rescue': A.play('rope_snap_soft', { vol: 1, pitch: 0.8 }); A.play('land', { vol: 0.6 }); P.burst(e.x, e.y, 16, '#ffe9a0', 70, 0.7, 0, true); this.bubbles.push({ who: e.c, icon: 'sweat', t: 0, dur: 1.4 }); this.bubbles.push({ who: e.by, icon: '!', t: 0, dur: 1.2 }); break;
+        case 'rescue': this.voice(e.c, 'hurt'); this.voice(e.by, 'effort'); A.play('rope_snap_soft', { vol: 1, pitch: 0.8 }); A.play('land', { vol: 0.6 }); P.burst(e.x, e.y, 16, '#ffe9a0', 70, 0.7, 0, true); this.bubbles.push({ who: e.c, icon: 'sweat', t: 0, dur: 1.4 }); this.bubbles.push({ who: e.by, icon: '!', t: 0, dur: 1.2 }); break;
       }
       if (this.story) this.story.onEvent(e);
     }
@@ -2323,8 +2327,8 @@ class Story {
     switch (st.a) {
       case 'wait': return st.dur;
       case 'sub': g.subs.push({ text: st.text, t: 0, dur: st.dur || 3, col: st.col }); return st.wait || 0;
-      case 'bubble': g.bubbles.push({ who: st.who, icon: st.icon, t: 0, dur: st.dur || 1.5 }); return 0;
-      case 'emote': who(st.who).forEach((c) => { c.emoteKind = st.kind; c.emoteT = st.dur; if (st.kind === 'joy') this.g.parts.burst(w.cx(c), c.y - 4, 6, '#ffe9a0', 40, 0.8, -20, true); }); return 0;
+      case 'bubble': g.bubbles.push({ who: st.who, icon: st.icon, t: 0, dur: st.dur || 1.5 }); g.voice(st.who, { '!': 'gasp', '?': 'think', heart: 'hug', spark: 'wow', sweat: 'worry', dots: 'hum', note: 'hum', up: 'joy' }[st.icon] || 'joy', { vol: 0.8 }); return 0;
+      case 'emote': who(st.who).forEach((c) => { g.voice(c.id, { joy: 'giggle', worry: 'worry', hug: 'hug', sit: 'yawn', look: 'think' }[st.kind] || 'joy', { vol: 0.75 }); c.emoteKind = st.kind; c.emoteT = st.dur; if (st.kind === 'joy') this.g.parts.burst(w.cx(c), c.y - 4, 6, '#ffe9a0', 40, 0.8, -20, true); }); return 0;
       case 'lock': g.lock = Math.max(g.lock, st.dur); return 0;
       case 'zoom': g.camZoomT = st.z; return 0;
       case 'boost': this.boost = { v: st.v, t: st.dur, d: st.dur }; return 0;
