@@ -386,7 +386,7 @@ class World {
   //    mirror of _moveChar — against the tiles and the dynamic rects frozen in their current state, plus analytic walk edges
   //    and lift "ride" edges. Edge lists are cached per level (shared by every World of that level) and re-simulated only when
   //    a door/gate/ghost near that node changes state.
-  //  • ROUTE — budgeted, resumable A* to a comfortable spot 1–3 tiles beside the active hero; when that is unreachable (hoist,
+  //  • ROUTE — resumable A* with a deterministic per-frame work budget (expansions + simulated programs, never wall-clock), to a comfortable spot 1–3 tiles beside the active hero; when that is unreachable (hoist,
   //    lever, gate, gravity…) the closest reachable SAFE spot is used and the partner waits there (re-checked every 2 s).
   //  • EXECUTION — before committing to an edge its input program is re-simulated from the REAL state with time-exact hazard
   //    prediction (saw/press positions at the future frame, lift motion, crumble/ghost timers, spring cool-downs) plus a rest
@@ -405,26 +405,37 @@ class World {
     const A = c.ai || (c.ai = { mac: null, route: null, S: null, T: -1, oAir: 0, bad: new Map(), idle: false, wk: '', wt: 0, wf: 0, airK: null, airT: 0, safe: true, safeT: -1, escT: -1 });
     if (c.dead || c.asleep > 0 || this.won || (this.script && this.script[c.id]) || (c.g || 1) < 0) { A.mac = null; A.route = null; A.S = null; return this._aiOut([0, 0, 0]); }
     const N = this._aiNav(c); this._aiSync(N);
-    if (this.reeling || c.pulling > 0) { A.mac = null; return this._aiOut([0, 0, 0]); }   // being reeled/hoisted: go limp, never fight the thread
+    if (this.reeling || (this.rescueT > 0 && this.rescuer === o)) { A.mac = null; return this._aiOut([0, 0, 0]); }   // being reeled/hoisted: go limp, never fight the thread
     if (A.mac) { // keep executing while reality matches the prediction
       const m = A.mac, p = m.p[m.i];
       if (m.i < m.c.length && p && Math.abs(p.x - c.x) < 2 && Math.abs(p.y - c.y) < 2) return this._aiOut(m.c[m.i++]);
       A.mac = null;
     }
     if (!this.follow) return this._aiStay(c, o, A, N);
-    if (!c.ground) return this._aiAir(c, o, A, N, true);
+    if (!c.ground && !this._aiAlmostGround(c)) return this._aiAir(c, o, A, N, true);
     return this._aiGround(c, o, A, N);
+  }
+  _aiLeaving(c, o) { const dx = this.cx(o) - this.cx(c); return Math.abs(dx) > 8 && o.vx * Math.sign(dx) > 30; }   // walking away from us: follow at once
+  _aiAlmostGround(c) { // a taut thread can hold us a hair above the floor: still treat that as standing
+    if (c.vy * (c.g || 1) < -30) return false;
+    const y = c.y; c.y += 2.5; const ok = this.groundCheck(c, this.solidRects(c)).ok; c.y = y; return ok;
   }
   _aiGround(c, o, A, N) {
     const L = c.gref && this.lifts.indexOf(c.gref) >= 0 ? c.gref : null;
     if (L && this._aiLiftEnd(L) < 0) return this._aiRest(c, o, false);             // riding: stand still, the lift carries us
+    if (!o.ground && this._aiUpdraft(o)) { const r = this._aiPursue(c, o, N); if (r) { A.route = null; return this._aiStart(A, r); } }
     const cur = this._aiNodeOf(N, c), T = this._aiTarget(c, o, A, N);
+    // the active hero stands on a lift: ride it together (board while it waits at an end)
+    const OL = o.ground && o.gref && this.lifts.indexOf(o.gref) >= 0 ? o.gref : null, OE = OL ? this._aiLiftEnd(OL) : -1;
+    if (OL && c.gref === OL) { A.route = null; return this._aiRest(c, o, true); }
+    A.lg = OL && OE >= 0 ? this.lifts.indexOf(OL) * 2 + OE : -1;
     if (cur < 0) return this._aiUnstick(c, o, A, N);
     if (T < 0) return this._aiHold(c, o, A, N);
-    if (this._aiNear(N, cur, T, A.idle ? 5 : 3) && this._aiIdleOK(N, cur)) { A.idle = true; A.route = null; A.S = null; return this._aiHold(c, o, A, N); }
+    if (A.lg < 0 && this._aiNear(N, cur, T, A.idle ? 3 : 2) && (!o.ground || Math.abs(this.cx(o) - this.cx(c)) < (this._aiLeaving(c, o) ? 12 : A.idle ? 44 : 30)) && this._aiIdleOK(N, cur)) { A.idle = true; A.route = null; A.S = null; return this._aiHold(c, o, A, N); }
     A.idle = false;
     let R = A.route, ri = R ? R.n.indexOf(cur) : -1;
-    if (!R || ri < 0 || R.T !== T || R.sig !== N.gsig || (R.partial && this.t > R.t + 2)) {
+    if (R && ri >= R.e.length && !R.partial && this.t > R.t + 0.3) R = null;            // at the end but not there (the hero shifted): look again
+    if (!R || ri < 0 || R.T !== T || R.lg !== A.lg || R.sig !== N.gsig || (R.partial && this.t > R.t + 2)) {
       const res = this._aiSearch(c, o, A, N, cur, T);
       if (!res) return this._aiHold(c, o, A, N);                                       // still thinking (budgeted): hold safely
       R = A.route = res; ri = 0;
@@ -440,9 +451,12 @@ class World {
     const later = (n) => R.n.indexOf(n, ri + 1) > ri;
     if (e.k === 'w') {
       const dir = e.to - R.n[ri] > 0 ? 1 : -1;
-      let j = ri; while (j + 1 < R.e.length && R.e[j + 1].k === 'w' && R.e[j + 1].to - R.n[j + 1] === dir && j - ri < 7) j++;
-      const stopAtEnd = j + 1 >= R.e.length || R.e[j + 1].k !== 'w';
+      // chain straight walk edges; never end a walk on a no-stop cell (crumble, saw/press sweep): cross those in one go
+      const noStop = (id) => this._aiNoStop(N, id);
+      let j = ri; while (j + 1 < R.e.length && R.e[j + 1].k === 'w' && R.e[j + 1].to - R.n[j + 1] === dir && (j - ri < 7 || noStop(R.n[j + 1]))) j++;
+      const stopAtEnd = (j + 1 >= R.e.length && !(this._aiLeaving(c, o) && Math.sign(o.vx) === dir && !R.partial)) || (j + 1 < R.e.length && R.e[j + 1].k !== 'w');
       for (let jj = j; jj >= ri; jj--) {
+        if (jj < j && noStop(R.n[jj + 1])) continue;
         const xT = (R.n[jj + 1] % W) * TS + 4, arrive = jj < j || stopAtEnd;
         const r = this._aiTry(c, N, arrive ? this._aiArrivePol(xT) : this._aiPassPol(xT, dir), 150, { look: 40, okEnd: later });
         if (r) return this._aiStart(A, r);
@@ -450,7 +464,13 @@ class World {
       return this._aiHold(c, o, A, N);                                                 // a saw/press/lift is in the way: wait (safely)
     }
     const fx = (R.n[ri] % W) * TS + 4, lift = this._aiLiftFloor(N, R.n[ri]) || this._aiLiftFloor(N, e.to);
-    const r = this._aiTry(c, N, this._aiSpecPol(e.sp, fx), 330, { land: true, look: 40, sweepOK: true, okEnd: later });
+    const cont = (n) => { // after landing on a no-stop cell: walk on (straight walk edges) to the first cell where one can stop
+      let i = R.n.indexOf(n); if (i < 0 || !this._aiNoStop(N, n)) return null;
+      const d = R.n[i + 1] - n; if (i >= R.e.length || R.e[i].k !== 'w') return null;
+      while (i < R.e.length && R.e[i].k === 'w' && R.n[i + 1] - R.n[i] === d && this._aiNoStop(N, R.n[i])) i++;
+      return this._aiNoStop(N, R.n[i]) ? null : this._aiArrivePol((R.n[i] % W) * TS + 4);
+    };
+    const r = this._aiTry(c, N, this._aiSpecPol(e.sp, fx), 330, { land: true, look: 40, sweepOK: true, okEnd: later, cont });
     if (r) return this._aiStart(A, r);
     if (Math.abs(c.x - fx) > 1 || Math.abs(c.vx) > 4) { // not at the take-off point: walk there and stop, then retry
       const a = this._aiTry(c, N, this._aiArrivePol(fx), 90, { look: 30, sweepOK: true, okEnd: (n) => n === R.n[ri] });
@@ -469,18 +489,32 @@ class World {
     if (L) return this._aiRest(c, o, true);
     return this._aiHold(c, o, A, N);
   }
+  _aiPrefetch(N, A) { // idle time: simulate the edges of the stand cells around the target ahead of need (small fixed budget)
+    if (A.T < 0) return; const W = this.W, tx = A.T % W, ty = (A.T / W) | 0, bud = { n: 120 };
+    for (let r = 0; r <= 7 && bud.n > 0; r++) for (let dy = -2; dy <= 2 && bud.n > 0; dy++) for (const dx of r ? [-r, r] : [0]) {
+      const x = tx + dx, y = ty + dy; if (!this._aiStand(N, x, y)) continue;
+      const id = y * W + x, ent = N.E.get(id); if (ent && !(N.pend && N.pend.has(id))) continue;
+      if (!this._aiEdges(N, id, bud) || bud.n <= 0) return; }
+  }
   _aiHold(c, o, A, N) {
+    if (this.follow) this._aiPrefetch(N, A);
     if (!this._aiSafeHere(c, A, N)) return this._aiEscape(c, o, A, N);
     return this._aiRest(c, o, true);
   }
+  _aiTaut(c, o) { return Math.hypot(this.cx(o) - this.cx(c), this.cy(o) - this.cy(c)) > this.L - 8; }
   _aiRest(c, o, face) {
-    const k = this._aiRestK(c);
+    const k = this._aiTaut(c, o) ? [0, false, false] : this._aiRestK(c);   // a taut thread drags us: don't brake against it
     if (face && k[0] === 0 && Math.abs(c.vx) < 1 && Math.abs(this.cx(o) - this.cx(c)) > 3) c.face = Math.sign(this.cx(o) - this.cx(c));
     return this._aiOut(k);
   }
+  _aiInLiftPath(N, s) { // overlapping the space a lift platform moves through (and not riding it): the lift would stop on us
+    for (let i = 0; i < this.lifts.length; i++) { const l = this.lifts[i], b = N.lsw[i]; if (s.gref === l) continue;
+      for (let k = 0; k < b.length; k += 2) if (s.x < b[k] + l.rw && s.x + s.w > b[k] && s.y < b[k + 1] + l.rh + 1 && s.y + s.h > b[k + 1] + 0.5) return true; }
+    return false;
+  }
   _aiSafeHere(c, A, N) {
     if (A.safeT > this.t) return A.safe;
-    let ok = !this._aiInSweep(N, c);
+    let ok = !this._aiInSweep(N, c) && !this._aiInLiftPath(N, c);
     if (ok) { const s = this._aiState(c); ok = this._aiRun(N, s, (q) => this._aiRestK(q), this._aiCtx(c, true), 0, 75, false, null, true).ok; }
     A.safe = ok; A.safeT = this.t + 0.12; return ok;
   }
@@ -494,25 +528,43 @@ class World {
       if (r) return this._aiStart(A, r);
     }
     const cur = this._aiNodeOf(N, c);
-    if (cur >= 0) for (const e of this._aiEdges(N, cur)) if (e.k === 's') { const r = this._aiTry(c, N, this._aiSpecPol(e.sp, (cur % W) * TS + 4), 330, { land: true, look: 60 }); if (r) return this._aiStart(A, r); }
+    if (cur >= 0) for (const e of this._aiEdges(N, cur).edges) if (e.k === 's') { const r = this._aiTry(c, N, this._aiSpecPol(e.sp, (cur % W) * TS + 4), 330, { land: true, look: 60 }); if (r) return this._aiStart(A, r); }
     A.escT = this.t + 0.25; return this._aiRest(c, o, false);
   }
   _aiUnstick(c, o, A, N) { // on the ground but not on a known stand cell (overhanging an edge…): step onto the nearest one
     const cy = Math.round((c.y + c.h) / TS) - 1, cx0 = Math.floor((c.x + 4) / TS);
     for (const d of [0, 1, -1]) if (this._aiStand(N, cx0 + d, cy)) { const r = this._aiTry(c, N, this._aiArrivePol((cx0 + d) * TS + 4), 60, { look: 30 }); if (r) return this._aiStart(A, r); }
-    return this._aiRest(c, o, false);
+    if (A.escT > this.t) return this._aiRest(c, o, false);
+    const pref = Math.sign(this.cx(o) - this.cx(c)) || 1;   // in a pit / lift well: jump out onto any stand cell
+    for (const d of [pref, -pref, 0]) for (const H of [30, 9]) { const r = this._aiTry(c, N, this._aiSpecPol({ d, H, s: 0 }, c.x), 200, { land: true, look: 30, okEnd: (n) => n >= 0 }); if (r) return this._aiStart(A, r); }
+    A.escT = this.t + 0.25; return this._aiRest(c, o, false);
+  }
+  _aiUpdraft(c) { for (const z of this.winds) if ((z.fy || 0) < -PH.GRAV && c.x + c.w > z.x * TS && c.x < (z.x + z.w) * TS && c.y + c.h > z.y * TS && c.y < (z.y + z.h) * TS) return z; return null; }
+  _aiPursue(c, o, N) { // the active hero floats up an updraft: get under it and ride along (short, hazard-checked steps)
+    const ox = o.x, pol = (s, f) => (f >= 12 ? null : [clamp((ox - s.x) / 8, -1, 1), false, true]);
+    return this._aiTry(c, N, pol, 12, { air: true });
   }
   // airborne without a plan (knocked off, pulled, crumble fell…): pick the steering that lands safely and best
   _aiAir(c, o, A, N, follow) {
+    if (follow && !o.ground && this._aiUpdraft(o) && this._aiUpdraft(c)) { const r = this._aiPursue(c, o, N); if (r) return this._aiStart(A, r); }
     const d = Math.hypot(this.cx(o) - this.cx(c), this.cy(o) - this.cy(c));
     if (d > this.L - 4 && this.cy(o) < this.cy(c)) return this._aiOut([0, 0, 0]);      // dangling on a taut thread: don't fight it
+    if (follow) this._aiTarget(c, o, A, N);
+    const R = A.route;
+    if (follow && R && c.springT > 0.8) { const W = this.W, cx = Math.floor((c.x + c.w / 2) / TS);
+      for (let i = 0; i < R.e.length; i++) { const n = R.n[i], e = R.e[i];
+        if (e.k !== 's' || !this._aiSpringCell(n % W, (n / W) | 0) || Math.abs((n % W) - cx) > 1 || c.y > ((n / W) | 0) * TS + 8) continue;
+        const okEnd = (m) => R.n.indexOf(m, i + 1) > i;
+        for (const ee of [e, ...this._aiEdges(N, n).edges.filter((q) => q.k === 's' && q !== e && okEnd(q.to))]) {   // the planned hop first, then any hop that lands further along
+          const r = this._aiTry(c, N, this._aiSpecPol(ee.sp, (n % W) * TS + 4), 330, { land: true, look: 40, sweepOK: true, okEnd }); if (r) return this._aiStart(A, r); } } }
     if (A.airT > this.t && A.airK) return this._aiOut([A.airK, 0, c.vy < 0]);
     let bk = 0, bv = 1e9;
+    if (!follow && this._aiRun(N, this._aiState(c), (q) => [0, false, q.vy < 0], this._aiCtx(c, true), 0, 240, true, null).ok) { A.airK = 0; A.airT = this.t + 0.1; return this._aiOut([0, 0, c.vy < 0]); }
     for (const mx of [0, -1, 1, -0.5, 0.5]) {
       const s = this._aiState(c), r = this._aiRun(N, s, (q) => [mx, false, q.vy < 0], this._aiCtx(c, true), 0, 240, true, null);
       let v;
       if (!r.ok) v = 1e6 - (r.f || 0);
-      else { const n = this._aiNodeOf(N, s), i = n >= 0 && A.route && follow ? A.route.n.indexOf(n) : -1;
+      else { const n = r.spr !== undefined ? r.spr : this._aiNodeOf(N, s), i = n >= 0 && A.route && follow ? A.route.n.indexOf(n) : -1;
         v = n < 0 ? 5000 : i >= 0 ? -i : (follow && A.T >= 0 ? 100 + this._aiDist(N, n, A.T) : 100 + Math.abs(s.x - c.x) / TS) + Math.abs(mx) * 0.01; }
       if (v < bv) { bv = v; bk = mx; }
     }
@@ -522,19 +574,22 @@ class World {
   _aiTarget(c, o, A, N) {
     if (o.dead) return A.T;
     let cell;
-    if ((o.g || 1) > 0 && o.ground) { A.oAir = 0; cell = this._aiNodeOf(N, o); if (cell < 0) cell = this._aiProject(N, o); }
-    else { A.oAir += 1 / 60; if ((o.g || 1) > 0 && A.oAir < 1.2 && A.T >= 0) return A.T; cell = this._aiProject(N, o); }
+    if ((o.g || 1) > 0 && o.ground) { A.oAir = 0; cell = this._aiNodeOf(N, o); if (cell < 0) cell = this._aiProject(N, o);
+      if (cell >= 0 && Math.abs(o.vx) > 30) { const d = Math.sign(o.vx), W = this.W, x = cell % W, y = (cell / W) | 0;   // walking: lead it so we keep pace
+        for (let k = 1; k <= 3 && this._aiStand(N, x + d * k, y); k++) cell = y * W + x + d * k; } }
+    else { A.oAir += 1 / 60; if ((o.g || 1) > 0 && A.oAir < 1.2 && A.T >= 0 && Math.hypot(this.cx(o) - this.cx(c), this.cy(o) - this.cy(c)) < this.L * 0.6) return A.T; cell = this._aiProject(N, o); }
     if (cell < 0) return A.T;
     const W = this.W;
-    if (A.T >= 0 && cell !== A.T && ((A.T / W) | 0) === ((cell / W) | 0) && Math.abs((A.T % W) - (cell % W)) <= 1) return A.T;
+    if (!o.ground && A.T >= 0 && cell !== A.T && ((A.T / W) | 0) === ((cell / W) | 0) && Math.abs((A.T % W) - (cell % W)) <= 1) return A.T;
     return (A.T = cell);
   }
   _aiProject(N, o) {
     const col = Math.floor((o.x + o.w / 2) / TS);
     for (let y = Math.max(0, Math.floor((o.y + o.h - 1) / TS)); y < Math.min(this.H - 1, Math.floor(o.y / TS) + 40); y++) {
       for (const dx of [0, 1, -1]) if (this._aiStand(N, col + dx, y)) return y * this.W + col + dx;
-      if (this.isSolidTile(this.tileAt(col, y + 1)) && !this._aiStand(N, col, y)) { /* keep scanning through: floor under a wall cell */ }
     }
+    const cy = Math.floor((o.y + o.h / 2) / TS); // nothing below (updraft, pit): the nearest stand cell around it
+    for (let r = 1; r <= 5; r++) for (let dy = -r; dy <= r; dy++) for (const dx of [-r, r]) if (this._aiStand(N, col + dx, cy + dy)) return (cy + dy) * this.W + col + dx;
     return -1;
   }
   _aiNear(N, a, b, r) {
@@ -544,8 +599,10 @@ class World {
     return true;
   }
   _aiDist(N, a, b) { const W = this.W; return Math.hypot((a % W) - (b % W), 1.6 * (((a / W) | 0) - ((b / W) | 0))); }
-  _aiH(N, a, b) { const W = this.W, dx = Math.abs((a % W) - (b % W)), dy = ((b / W) | 0) - ((a / W) | 0); return 1.3 * (Math.max(0, dx - 3) / 6 + (dy < 0 ? -dy * 0.06 : dy * 0.03)); }
-  _aiGoal(N, id, T) { const W = this.W; return id !== T && Math.abs((id % W) - (T % W)) >= 1 && this._aiNear(N, id, T, 3) && this._aiIdleOK(N, id); }
+  _aiH(N, a, b) { const W = this.W, dx = Math.abs((a % W) - (b % W)), dy = ((b / W) | 0) - ((a / W) | 0); return 1.3 * (Math.max(0, dx - 2) / 6 + (dy < 0 ? -dy * 0.06 : dy * 0.03)); }
+  _aiGoal(N, id, T, ox) { const W = this.W; return id !== T && (ox === null || (Math.abs((id % W) * TS + 8 - ox) < 28 && Math.abs((id % W) * TS + 8 - ox) >= 12)) && Math.abs((id % W) - (T % W)) >= 1 && this._aiNear(N, id, T, 2) && this._aiIdleOK(N, id); }
+  _aiNoStop(N, id) { const f = N.floors.get(id), W = this.W; return (!!f && f.t === 'c' && !this.isSolidTile(this.tileAt(id % W, ((id / W) | 0) + 1))) || this._aiSweepCell(N, id % W, (id / W) | 0); }
+  _aiLiftGoal(N, id, lg) { const f = N.floors.get(id); return !!f && f.t === 'l' && f.o === this.lifts[lg >> 1] && f.e === (lg & 1) && this._aiLiftFloor(N, id); }
   _aiIdleOK(N, id) { // a good place to stand and wait
     const W = this.W, x = id % W, y = (id / W) | 0, b = this.tileAt(x, y + 1);
     if (this.tileAt(x, y) === T_ILLU || N.plc.has(id) || this._aiSpringCell(x, y) || this._aiSweepCell(N, x, y)) return false;
@@ -555,19 +612,22 @@ class World {
   // budgeted, resumable A* (weighted); falls back to the closest reachable safe node
   _aiSearch(c, o, A, N, s0, T) {
     let S = A.S;
-    if (!S || S.s0 !== s0 || S.T !== T || S.sig !== N.gsig) {
-      S = A.S = { s0, T, sig: N.gsig, g: new Map([[s0, 0]]), from: new Map(), h: [], best: s0, bm: this._aiDist(N, s0, T), exp: 0 };
+    if (!S || S.s0 !== s0 || S.T !== T || S.lg !== A.lg || S.sig !== N.gsig) {
+      S = A.S = { s0, T, lg: A.lg, sig: N.gsig, g: new Map([[s0, 0]]), from: new Map(), h: [], best: s0, bm: this._aiDist(N, s0, T), exp: 0 };
       this._aiPush(S.h, this._aiH(N, s0, T), s0, 0);
     }
-    const W = this.W, dl = this._aiNow() + 1.2, lim = this.L < 1000 ? this.L + 24 : 1e9, ox = this.cx(o), oy = this.cy(o);
+    const W = this.W, dl = { n: 400 }, lim = this.L < 1000 ? this.L + 24 : 1e9, ox = this.cx(o), oy = this.cy(o);
     let goal = -1, k = 0;
     while (S.h.length) {
-      if ((++k & 3) === 0 && this._aiNow() > dl) return null;
-      const [, id, gid] = this._aiPop(S.h);
+      if (dl.n <= 0) return null;
+      dl.n--;
+      const top = this._aiPop(S.h), id = top[1], gid = top[2];
       if (gid > S.g.get(id) + 1e-9) continue;
-      if (id !== s0 && this._aiGoal(N, id, T)) { goal = id; break; }
+      if (id !== s0 && (S.lg >= 0 ? this._aiLiftGoal(N, id, S.lg) : this._aiGoal(N, id, T, o.ground ? ox : null))) { goal = id; break; }
+      const ent = this._aiEdges(N, id, dl);
+      if (!ent) { this._aiPush(S.h, top[0], id, gid); return null; }    // edge simulation ran out of this frame's budget: resume next frame
       if (++S.exp > 2500) break;
-      for (const e of this._aiEdges(N, id).edges) {
+      for (const e of ent.edges) {
         if (!this._aiEdgeOK(N, A, id, e)) continue;
         const ng = gid + e.c, pg = S.g.get(e.to);
         if (pg !== undefined && ng >= pg) continue;
@@ -581,7 +641,7 @@ class World {
     const end = goal >= 0 ? goal : S.best, n = [end], es = [];
     for (let x = end; x !== s0;) { const [p, ed] = S.from.get(x); n.unshift(p); es.unshift(ed); x = p; }
     A.S = null;
-    return { n, e: es, T, sig: N.gsig, t: this.t, partial: goal < 0 };
+    return { n, e: es, T, lg: S.lg, sig: N.gsig, t: this.t, partial: goal < 0 };
   }
   _aiPush(h, f, id, g) { h.push([f, id, g]); let i = h.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; const q = h[p]; h[p] = h[i]; h[i] = q; i = p; } }
   _aiPop(h) {
@@ -605,7 +665,7 @@ class World {
     const M = this._aiN || (this._aiN = {}); if (M[c.id]) return M[c.id];
     const key = this._aiKey() + '|' + c.id + '|' + c.jumpV, G = World._aiCache || (World._aiCache = new Map());
     let E = G.get(key); if (!E) { E = new Map(); G.set(key, E); while (G.size > 12) G.delete(G.keys().next().value); }
-    const W = this.W, N = M[c.id] = { id: c.id, jumpV: c.jumpV, E, floors: new Map(), dyn: [], sweeps: [], gc: new Set(), plc: new Set(), swc: new Map(), gsig: null, gt: -1, sr: null, blk: null, ltr: new Map() };
+    const W = this.W, N = M[c.id] = { id: c.id, jumpV: c.jumpV, E, floors: new Map(), dyn: [], sweeps: [], gc: new Set(), up: new Set(), lp: new Set(), plc: new Set(), swc: new Map(), gsig: null, gt: -1, sr: null, blk: null, ltr: new Map() };
     const addF = (rx, ry, rw, f) => { const row = Math.round(ry / TS) - 1; for (let x = Math.floor(rx / TS); x <= Math.floor((rx + rw - 1) / TS); x++) if (!N.floors.has(row * W + x)) N.floors.set(row * W + x, f); };
     this.ghosts.forEach((g) => addF(g.rx, g.ry, g.rw, { t: 'g', o: g }));
     this.crumbles.forEach((k) => addF(k.rx, k.ry, k.rw, { t: 'c', o: k }));
@@ -614,10 +674,18 @@ class World {
     this.gates.forEach((g) => addF(g.rx, g.ry, g.rw, { t: 'a', o: g }));
     N.dyn = [...this.doors.map((o) => ['d', o]), ...this.gates.map((o) => ['a', o]), ...this.ghosts.map((o) => ['g', o])];
     for (const p of this.presses) N.sweeps.push({ p: 1, x0: p.rx - 2, y0: p.ry0, x1: p.rx + p.rw + 2, y1: p.ry0 + p.drop + p.rh + 1 });
-    for (const s of this.saws) { const x2 = s.x2 !== undefined ? s.x2 : s.x, y2 = s.y2 !== undefined ? s.y2 : s.y; N.sweeps.push({ ax: s.x * TS + 8, ay: s.y * TS + 8, bx: x2 * TS + 8, by: y2 * TS + 8, r: s.r + 10 }); }
+    for (const s of this.saws) { const x2 = s.x2 !== undefined ? s.x2 : s.x, y2 = s.y2 !== undefined ? s.y2 : s.y; N.sweeps.push({ ax: s.x * TS + 8, ay: s.y * TS + 8, bx: x2 * TS + 8, by: y2 * TS + 8, r: s.r + 6 }); }
     for (const z of this.gravs) for (let y = Math.floor(z.ry / TS) - 1; y <= Math.floor((z.ry + z.rh) / TS); y++) for (let x = Math.floor(z.rx / TS) - 1; x <= Math.floor((z.rx + z.rw) / TS); x++) {
       const px = x * TS + 8, py = (y + 1) * TS - 5.5; if (px > z.rx && px < z.rx + z.rw && py > z.ry && py < z.ry + z.rh) N.gc.add(y * W + x); }
     for (const p of this.plates) N.plc.add(p.y * W + p.x);
+    N.lsw = this.lifts.map((l) => { const ax = l.ox, ay = l.oy, bx = l.x2 * TS, by = l.y2 * TS, n = Math.ceil(Math.hypot(bx - ax, by - ay) / 6) + 1, b = [];
+      for (let i = 0; i <= n; i++) b.push(ax + (bx - ax) * i / n, ay + (by - ay) * i / n); return b; });
+    for (const l of this.lifts) { const ax = l.ox, ay = l.oy, bx = l.x2 * TS, by = l.y2 * TS, n = Math.ceil(Math.hypot(bx - ax, by - ay) / 4) + 1;   // the platform sweeps here: never stand in its way
+      for (let i = 0; i <= n; i++) { const px = ax + (bx - ax) * i / n, py = ay + (by - ay) * i / n;
+        for (let y = Math.floor((py - 10) / TS); y <= Math.floor((py + l.rh - 0.01) / TS); y++) for (let x = Math.floor(px / TS); x <= Math.floor((px + l.rw - 0.01) / TS); x++) {
+          const f = N.floors.get(y * W + x); if (!(f && f.t === 'l') && !this.isSolidTile(this.tileAt(x, y))) N.lp.add(y * W + x); } } }
+    for (const z of this.winds) if ((z.fy || 0) < -PH.GRAV) for (let y = Math.floor(z.y) - 1; y <= Math.ceil(z.y + z.h); y++) for (let x = Math.floor(z.x) - 1; x <= Math.ceil(z.x + z.w); x++) {
+      const bx = x * TS + 4, by = (y + 1) * TS - 11; if (bx + 8 > z.x * TS && bx < (z.x + z.w) * TS && by + 11 > z.y * TS && by < (z.y + z.h) * TS) N.up.add(y * W + x); }   // an updraft lifts you off this floor
     return N;
   }
   _aiBit(N, i) { const [t, o] = N.dyn[i]; return t === 'd' ? (o.open >= 0.99 ? '1' : '0') : t === 'a' ? (o.ch && this.ch[o.ch] ? '1' : '0') : (o.vis > 0.35 ? '1' : '0'); }
@@ -651,7 +719,7 @@ class World {
   _aiStand(N, x, y) {
     if (x < 0 || y < 0 || x >= this.W || y >= this.H - 1) return false;
     const t = this.tileAt(x, y); if (this.isSolidTile(t) || t === T_SPIKE || t === T_PLAT) return false;
-    const id = y * this.W + x; if (N.gc.has(id)) return false;
+    const id = y * this.W + x; if (N.gc.has(id) || N.up.has(id) || N.lp.has(id)) return false;
     if (!N.blk) this._aiSR(N); if (N.blk.has(id)) return false;
     const b = this.tileAt(x, y + 1); if (this.isSolidTile(b) || b === T_PLAT) return true;
     const f = N.floors.get(id); return !!f && this._aiFloorOK(f);
@@ -659,7 +727,9 @@ class World {
   _aiNodeOf(N, s) {
     const fy = s.y + s.h, cy = Math.round(fy / TS) - 1;
     if (Math.abs(fy - (cy + 1) * TS) > 1.5) return -1;
-    for (const ox of [4, 0.5, 7.5]) { const cx = Math.floor((s.x + ox) / TS); if (this._aiStand(N, cx, cy)) return cy * this.W + cx; }
+    for (const ox of [4, 0.5, 7.5]) { const cx = Math.floor((s.x + ox) / TS); if (!this._aiStand(N, cx, cy)) continue;
+      if (this._aiSpringCell(cx, cy) && (s.x + s.w <= cx * TS + 1 || s.x >= (cx + 1) * TS - 1)) continue;   // beside a spring, not on its pad
+      return cy * this.W + cx; }
     return -1;
   }
   _aiSpringCell(x, y) { for (const s of this.springs) if (y === s.y && x >= s.x && x < s.x + s.w) return true; return false; }
@@ -677,12 +747,14 @@ class World {
     }
     return false;
   }
-  _aiEdges(N, id) {
+  _aiEdges(N, id, dl) {
     const ent = N.E.get(id);
     if (ent) { let s = ''; for (const i of ent.rel) s += this._aiBit(N, i); if (s === ent.sig) return ent; }
-    return this._aiGen(N, id);
+    return this._aiGen(N, id, dl);
   }
-  _aiGen(N, id) { // simulate the candidate input programs from "standing still in the middle of this cell"
+  _aiGen(N, id, dl) { // simulate the candidate input programs from "standing still in the middle of this cell" (resumable: dl = deadline)
+    const pend = N.pend || (N.pend = new Map()), P = pend.get(id);
+    if (P && P.sig === N.gsig) return this._aiGenRun(N, id, P, dl);
     const W = this.W, cx = id % W, cy = (id / W) | 0, x0 = cx * TS + 4, y0 = (cy + 1) * TS - 11;
     const rects = this._aiSR(N).filter((r) => r.x < x0 + 220 && r.x + r.w > x0 - 220 && r.y < y0 + 240 && r.y + r.h > y0 - 240);
     const ctx = { rects, timed: false, t0: 0, spc: [], bb: [x0 - 20, y0 - 20, x0 + 28, y0 + 31] };
@@ -696,6 +768,7 @@ class World {
         if (this._aiSpringCell(nx, cy)) { spring(d); continue; }
         if (t !== T_SPIKE && this._aiStand(N, nx, cy)) { add(cy * W + nx, 1 / 6 + (t === T_ILLU ? 4 : 0) + (this._aiSweepCell(N, nx, cy) ? 0.4 : 0), 'w', null, 0); continue; }
         specs.push({ d, H: 0, s: 0 }, { d, H: 0, s: 2, k: 2, a: 0 }, { d, H: 0, s: 2, k: 1, a: -d });
+        if (N.up.has(cy * W + nx)) for (const k of [12, 30, 55, 85]) for (const a of [0, -d]) specs.push({ d, H: 0, s: 2, k, a });   // ride the updraft, then steer
       }
       for (const H of [9, 30]) for (const a of [0, -1, 1]) specs.push(a ? { d: 0, H, s: 1, a } : { d: 0, H, s: 0 });
       for (const d of [-1, 1]) {
@@ -703,14 +776,26 @@ class World {
         specs.push({ d, H: 30, s: 0, ru: 4 }, { d, H: 30, s: 1, a: -d });
       }
     }
-    let longF = 170; for (const w of this.winds) if (w.x * TS < x0 + 200 && (w.x + w.w) * TS > x0 - 200 && w.y * TS < y0 + 200 && (w.y + w.h) * TS > y0 - 260) longF = 320;
-    for (const s of this.springs) if (Math.abs(s.x * TS - x0) < 220 && Math.abs(s.y * TS - y0) < 240) longF = 320;
-    for (const sp of specs) {
+    let longF = 170; for (const w of this.winds) if (w.x * TS < x0 + 200 && (w.x + w.w) * TS > x0 - 200 && w.y * TS < y0 + 200 && (w.y + w.h) * TS > y0 - 260) longF = 260;
+    for (const s of this.springs) if (Math.abs(s.x * TS - x0) < 220 && Math.abs(s.y * TS - y0) < 240) longF = 260;
+    const P2 = { sig: N.gsig, specs, i: 0, out, ctx, longF, x0, y0, cx, cy };
+    pend.set(id, P2); return this._aiGenRun(N, id, P2, dl);
+  }
+  _aiGenRun(N, id, P, dl) {
+    const { specs, out, ctx, longF, x0, y0, cx, cy } = P, W = this.W;
+    const add = (to, c, k, sp, hz) => { if (to < 0 || to === id) return; const p = out.get(to); if (!p || c < p.c) out.set(to, { to, c, k, sp, hz }); };
+    ctx.win = [x0 - 240, y0 - 280, x0 + 248, y0 + 300];
+    for (; P.i < specs.length; P.i++) {
+      if (dl !== undefined) { if (P.i > 0 && dl.n <= 0) return null; dl.n -= 12; }
+      const sp = specs[P.i];
       const s = { id: N.id, x: x0, y: y0, w: 8, h: 11, vx: 0, vy: 0, ground: true, gref: null, coyote: 0, buf: 0, g: 1, onIce: this.tileAt(cx, cy + 1) === T_ICE, springT: 0, shade: 0, jumpV: N.jumpV, air: 0, hz: 0, il: 0 };
       ctx.spc = [];
-      if (!this._aiRun(N, s, this._aiSpecPol(sp, x0), ctx, 0, longF, true, null).ok) continue;
-      add(this._aiNodeOf(N, s), s.f / 60 + (sp.H ? 0.08 : 0) + (s.hz ? 1 : 0) + (s.il ? 4 : 0), 's', sp, s.hz);
+      const rr = this._aiRun(N, s, this._aiSpecPol(sp, x0), ctx, 0, longF, true, null); if (!rr.ok) continue;
+      const to = rr.spr !== undefined ? rr.spr : this._aiNodeOf(N, s), cost = s.f / 60 + (sp.H ? 0.25 : 0) + (s.hz ? 1 : 0) + (s.il ? 4 : 0), hz = s.hz;
+      if (to < 0 || (rr.spr === undefined && !this._aiRun(N, s, (q) => this._aiRestK(q), ctx, s.f, 8, false, null, true).ok)) continue;   // the landing must hold (no sinking through a one-way edge)
+      add(to, cost, 's', sp, hz);
     }
+    N.pend.delete(id);
     const fl = N.floors.get(id);
     if (fl && fl.t === 'l' && this._aiLiftFloor(N, id)) { const l = fl.o, dxc = l.x2 - l.x, dyc = l.y2 - l.y, to = id + (fl.e ? -1 : 1) * (dyc * W + dxc);
       out.set(to, { to, c: Math.hypot(dxc, dyc) * TS / l.speed + (l.pause != null ? l.pause : 2.6) + 1, k: 'r', L: this.lifts.indexOf(l), sp: null, hz: 0 }); }
@@ -756,10 +841,15 @@ class World {
     const s = this._aiState(c), ctx = this._aiCtx(c, opt.timed !== false), rec = { c: [], p: [{ x: s.x, y: s.y }] };
     s.air = 0;
     const r = this._aiRun(N, s, pol, ctx, 0, maxF, !!opt.land, rec);
-    if (!r.ok || !rec.c.length || !s.ground) return null;
+    if (r.ok && r.spr !== undefined && rec.c.length) return opt.okEnd && !opt.okEnd(r.spr) ? null : rec;   // ends relaunched by a spring: the next hop is planned in the air
+    if (!r.ok || !rec.c.length || (!s.ground && !opt.air)) return null;
     if (opt.okEnd && !opt.okEnd(this._aiNodeOf(N, s))) return null;
+    if (opt.cont) { // landed on a no-stop cell (crumble, hazard sweep): the look-ahead keeps walking along the route instead of resting
+      const cp = opt.cont(this._aiNodeOf(N, s));
+      if (cp) { const r2 = this._aiRun(N, s, cp, ctx, rec.c.length, 150, false, null, true); if (!r2.ok) return null; r2.f0 = 0; }
+    }
     if (opt.look) {
-      if (!opt.sweepOK && this._aiInSweep(N, s)) return null;
+      if ((!opt.sweepOK && this._aiInSweep(N, s)) || this._aiInLiftPath(N, s)) return null;
       if (!this._aiRun(N, s, (q) => this._aiRestK(q), ctx, rec.c.length, opt.look, false, null, true).ok) return null;
     }
     return rec;
@@ -767,7 +857,8 @@ class World {
   _aiCtx(c, timed) {
     const out = [], cx = c.x, cy = c.y;
     for (const r of this.solidRects(c)) {
-      if (!r.lift && (r.x > cx + 260 || r.x + r.w < cx - 260 || r.y > cy + 260 || r.y + r.h < cy - 260)) continue;
+      if (r.lift) { const l = r.ref; if (Math.min(l.ox, l.x2 * TS) > cx + 300 || Math.max(l.ox, l.x2 * TS) + l.rw < cx - 300 || Math.min(l.oy, l.y2 * TS) > cy + 300 || Math.max(l.oy, l.y2 * TS) + l.rh < cy - 300) continue; }
+      else if (r.x > cx + 260 || r.x + r.w < cx - 260 || r.y > cy + 260 || r.y + r.h < cy - 260) continue;
       const q = { x: r.x, y: r.y, w: r.w, h: r.h, oneway: r.oneway, ref: r.ref, off: Infinity, tr: null, cr: 0 };
       if (r.lift) q.tr = this._aiLiftTrack(r.ref);
       else if (this.ghosts.indexOf(r.ref) >= 0) { if (!r.ref.perm) q.off = Math.ceil((r.ref.vis - 0.35) * 60); }
@@ -779,7 +870,7 @@ class World {
   _aiLiftTrack(l) { // the lift's future positions (exact copy of the _updateDyn shuttle logic, riders ignored), cached per frame
     const N0 = this._aiLT || (this._aiLT = new Map()), k0 = N0.get(l);
     if (k0 && k0.t === this.t) return k0.a;
-    const on = l.auto ? true : !!this.ch[l.ch], pause = l.pause != null ? l.pause : 2.6, dt = 1 / 60, a = [];
+    const on = l.auto ? true : !!this.ch[l.ch], pause = l.pause != null ? l.pause : 2.6, dt = 1 / 60, a = new Float64Array(360 * 3);
     let px = l.px, py = l.py, goUp = l.goUp, wait = l.wait, arr = l._arr, wasOn = l._wasOn;
     for (let k = 0; k < 360; k++) {
       if (goUp === undefined) { goUp = true; wait = 0; }
@@ -790,20 +881,23 @@ class World {
       if (on && ((goUp && atTop) || (!goUp && atBot))) { if (wait <= 0 && !arr) { wait = pause; arr = 1; } wait -= dt; if (wait <= 0) { goUp = !goUp; arr = 0; } }
       const tx = goUp ? l.x2 * TS : l.ox, ty = goUp ? l.y2 * TS : l.oy, dx = tx - px, dy = ty - py, d = Math.hypot(dx, dy);
       let mx = 0, my = 0; if (d > 0.01) { const q = Math.min(1, l.speed * dt / d); mx = dx * q; my = dy * q; }
-      px += mx; py += my; a.push({ x: px, y: py, dx: mx });
+      px += mx; py += my; a[k * 3] = px; a[k * 3 + 1] = py; a[k * 3 + 2] = mx;
     }
     N0.set(l, { t: this.t, a }); return a;
   }
   _aiCtxFrame(ctx, s, f) { // advance the dynamic rects to frame f (the engine moves lifts and their riders before the characters)
     for (const q of ctx.rects) {
-      if (q.tr) { const p = q.tr[Math.min(f - 1, q.tr.length - 1)]; if (s.ground && s.gref === q.ref) { s.y = p.y - s.h; s.x += p.dx; } q.x = p.x; q.y = p.y; }
+      if (q.tr) { const k = Math.min(f - 1, 359) * 3, px = q.tr[k], py = q.tr[k + 1];
+        if (py > q.y && s.gref !== q.ref && s.x < px + q.w && s.x + s.w > px && s.y < py + q.h + 2 && s.y + s.h > py) return 'lift';   // the engine stops a descending lift on us: prediction breaks
+        if (s.ground && s.gref === q.ref) { s.y = py - s.h; s.x += q.tr[k + 2]; } q.x = px; q.y = py; }
       else if (q.cr && q.off === Infinity && s.ground && s.gref === q.ref) q.off = f + 38;
       if (f >= q.off) q.x = -1e6;
     }
+    return null;
   }
   _aiRun(N, s, pol, ctx, f0, nF, land, rec, stay) {
     for (let f = f0; f < f0 + nF; f++) {
-      if (f > 0) this._aiCtxFrame(ctx, s, f);
+      if (f > 0) { const b = this._aiCtxFrame(ctx, s, f); if (b) return { ok: false, why: b, f }; }
       const k = pol(s, f - f0);
       if (!k) return { ok: true, f };
       const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
@@ -813,6 +907,7 @@ class World {
       if (!s.ground) s.air = 1;
       const hz = this._aiHaz(N, s, ctx, f, k[2]); if (hz) return { ok: false, why: hz, f };
       if (stay && !s.ground) return { ok: false, why: 'fall', f };
+      if (land && s.spr !== undefined) { s.f = f + 1 - f0; return { ok: true, f: f + 1, spr: s.spr }; }
       if (land && s.air && s.ground) { s.f = f + 1 - f0; return { ok: true, f: f + 1 }; }
     }
     return { ok: !land, why: 'time', f: f0 + nF };
@@ -843,12 +938,14 @@ class World {
       if (t === T_SPIKE && s.x + s.w > tx * TS + 1 && s.x < tx * TS + 15 && s.y + s.h > ty * TS + 5) return 'spike';
       if (t === T_ILLU) s.il = 1; }
     if (s.y > this.H * TS) return 'fall';
+    if (ctx.win && (s.x < ctx.win[0] || s.y < ctx.win[1] || s.x > ctx.win[2] || s.y > ctx.win[3])) return 'far';
     if (ctx.bb) { const b = ctx.bb; if (s.x < b[0]) b[0] = s.x; if (s.y < b[1]) b[1] = s.y; if (s.x + s.w > b[2]) b[2] = s.x + s.w; if (s.y + s.h > b[3]) b[3] = s.y + s.h; if (!s.hz && this._aiInSweep(N, s)) s.hz = 1; }
     const dt = 1 / 60;
     for (let i = 0; i < this.springs.length; i++) { const sp = this.springs[i];
       if ((ctx.spc[i] || 0) > f || (ctx.timed && sp.cool - (f + 1) * dt > 0)) continue;
       const g = s.g || 1;
       if (s.x + s.w > sp.x * TS + 1 && s.x < (sp.x + sp.w) * TS - 1 && s.y + s.h > sp.y * TS + 6 && s.y + s.h < sp.y * TS + 19 && s.vy * g >= -20) {
+        if (s.air) s.spr = sp.y * this.W + clamp(Math.floor((s.x + s.w / 2) / TS), sp.x, sp.x + sp.w - 1);   // landed on a spring: relaunched
         s.vy = -sp.power * g * (jh ? 1.08 : 1); s.ground = false; s.gref = null; s.springT = 0.9; s.air = 1; ctx.spc[i] = f + 15; } }
     if (ctx.timed) {
       const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
