@@ -333,7 +333,8 @@ function drawCreature(ctx, id, fx, fy, face, pose, t) {
   const sx = pose.sx || 1, sy = pose.sy || 1;
   const bw = Math.round(12 * sx), bh = Math.round(11 * sy);
   const bob = pose.bob || 0;
-  const bx = Math.round(fx), by = Math.round(fy - 2 + bob); // bottom of the body
+  const fcx = Math.round(fx), by = Math.round(fy - 2 + bob); // feet column / bottom of the body
+  const lean = pose.lean || 0, shk = pose.shake || 0; const bx = fcx + lean + shk;
   const top = by - bh, cxp = bx;
   const rows = blobRows(bw, bh);
   const flash = pose.flash;
@@ -347,8 +348,8 @@ function drawCreature(ctx, id, fx, fy, face, pose, t) {
   } else { const wv = Math.round(Math.sin(t * 5) * 1); R(ctx, cxp - face * 7, by - 5 + wv, 2, 2, C(P.out)); R(ctx, cxp - face * 7, by - 5 + wv, 1, 1, C(P.acc)); }
   // ── feet
   const f = pose.foot || [0, 0, 0, 0];
-  R(ctx, cxp - 5 + f[0], by - 1 + f[1], 4, 3, C(P.out)); R(ctx, cxp - 4 + f[0], by - 1 + f[1], 2, 2, C(P.accD));
-  R(ctx, cxp + 1 + f[2], by - 1 + f[3], 4, 3, C(P.out)); R(ctx, cxp + 2 + f[2], by - 1 + f[3], 2, 2, C(P.acc));
+  R(ctx, fcx - 5 + f[0], by - 1 + f[1], 4, 3, C(P.out)); R(ctx, fcx - 4 + f[0], by - 1 + f[1], 2, 2, C(P.accD));
+  R(ctx, fcx + 1 + f[2], by - 1 + f[3], 4, 3, C(P.out)); R(ctx, fcx + 2 + f[2], by - 1 + f[3], 2, 2, C(P.acc));
   // ── body: outline → base → shading (lit from the upper left) with a dither band
   for (let y = 0; y < bh; y++) { const hw = rows[y]; const x0 = Math.round(cxp - hw), w = Math.round(hw * 2); if (w > 0) R(ctx, x0 - 1, top + y, w + 2, 1, C(P.out)); }
   R(ctx, cxp - 3, top - 1, 6, 1, C(P.out));
@@ -365,7 +366,7 @@ function drawCreature(ctx, id, fx, fy, face, pose, t) {
   if (sol) { R(ctx, cxp - 2, top + bh - 5, 4, 3, C(P.hi)); R(ctx, cxp - 1, top + bh - 4, 2, 1, C('#fff')); }
   else { R(ctx, cxp - 1 + face, top + bh - 6, 1, 4, C(P.acc)); R(ctx, cxp - 3 + face, top + bh - 5, 1, 2, C(P.accD)); R(ctx, cxp + 2 + face, top + bh - 5, 1, 2, C(P.accD)); R(ctx, cxp + face, top + bh - 7, 1, 1, C('#d8c8ff')); }
   // ── scarf: a bright band with a fluttering end — instantly tells them apart
-  const sc1 = sol ? '#ffcf3f' : '#9a63ff', sc2 = sol ? '#e2931a' : '#5a34b8';
+  const sc1 = pose.scarf ? pose.scarf[0] : sol ? '#ffcf3f' : '#9a63ff', sc2 = pose.scarf ? pose.scarf[1] : sol ? '#e2931a' : '#5a34b8';
   const sy0 = top + Math.round(bh * 0.5); const sw = Math.round(rows[Math.min(bh - 1, Math.round(bh * 0.5))] * 2);
   R(ctx, cxp - (sw >> 1) - 1, sy0, sw + 2, 2, C(P.out)); R(ctx, cxp - (sw >> 1), sy0, sw, 1, C(sc1)); R(ctx, cxp - (sw >> 1), sy0 + 1, sw, 1, C(sc2));
   { const fl = Math.sin(t * 7 + (sol ? 0 : 1.7)); const ex = cxp - face * ((sw >> 1) + 1), dir = -face; for (let k = 0; k < 3; k++) { const ox = ex + dir * (k + Math.round(-mv * 1.5 * face * -1)) , oy = sy0 + 1 + Math.round(fl * (k * 0.6)) + (k > 1 ? 1 : 0); R(ctx, ox, oy, 2, 2, C(P.out)); R(ctx, ox, oy, 1, 1, C(sc1)); } }
@@ -378,7 +379,7 @@ function drawCreature(ctx, id, fx, fy, face, pose, t) {
     R(ctx, cxp + 2, top - 4, 4, 5, C(P.out)); R(ctx, cxp + 3, top - 3, 2, 4, C(P.accD)); R(ctx, cxp + 4, top - 3, 1, 2, C(P.acc));
   }
   // ── eyes (glossy): big, with a highlight; Umbra's glow in the dark
-  const ey = top + Math.round(bh * 0.3); const ex = cxp + face * 2;
+  const lk = pose.look || [0, 0]; const ey = top + Math.round(bh * 0.3) + lk[1]; const ex = cxp + face * 2 + lk[0];
   const mode = pose.eyes || 'open';
   const eo = [ex - 4 + (face > 0 ? 1 : 0), ex + 1 + (face > 0 ? 1 : 0)];
   if (mode === 'open') {
@@ -387,6 +388,12 @@ function drawCreature(ctx, id, fx, fy, face, pose, t) {
   else if (mode === 'happy') { for (const e of eo) { R(ctx, e - 1, ey + 2, 1, 1, C(P.out)); R(ctx, e, ey + 1, 2, 1, C(P.out)); R(ctx, e + 2, ey + 2, 1, 1, C(P.out)); } }
   else if (mode === 'x') { for (const e of eo) { R(ctx, e, ey, 1, 1, C(P.out)); R(ctx, e + 2, ey, 1, 1, C(P.out)); R(ctx, e + 1, ey + 1, 1, 1, C(P.out)); R(ctx, e, ey + 2, 1, 1, C(P.out)); R(ctx, e + 2, ey + 2, 1, 1, C(P.out)); } }
   if (mode === 'open' || mode === 'happy') { R(ctx, ex - 5 + (face > 0 ? 1 : 0), ey + 4, 2, 1, C(P.cheek)); R(ctx, ex + 3 + (face > 0 ? 1 : 0), ey + 4, 2, 1, C(P.cheek)); if (sol) { R(ctx, ex - 5 + (face > 0 ? 1 : 0), ey + 5, 2, 1, C('#ff9a60')); R(ctx, ex + 3 + (face > 0 ? 1 : 0), ey + 5, 2, 1, C('#ff9a60')); } }
+  // ── tiny mouth (adds expression: gasp, laugh, yawn, smile)
+  if (pose.mouth && mode !== 'x') { const mxp = Math.round((eo[0] + eo[1]) / 2) + 1, myp = ey + 5, mo = '#3a1a30';
+    if (pose.mouth === 'o') R(ctx, mxp - 1, myp, 2, 2, C(mo));
+    else if (pose.mouth === 'open') { R(ctx, mxp - 1, myp, 3, 2, C(mo)); R(ctx, mxp, myp + 1, 1, 1, C('#ff7a8a')); }
+    else if (pose.mouth === 'smile') { R(ctx, mxp - 1, myp, 1, 1, C(P.out)); R(ctx, mxp, myp + 1, 1, 1, C(P.out)); R(ctx, mxp + 1, myp, 1, 1, C(P.out)); }
+    else if (pose.mouth === 'wavy') { R(ctx, mxp - 1, myp + (shk ? 1 : 0), 1, 1, C(mo)); R(ctx, mxp, myp + (shk ? 0 : 1), 1, 1, C(mo)); R(ctx, mxp + 1, myp + (shk ? 1 : 0), 1, 1, C(mo)); } }
   // ── arms
   const arm = (side, a) => {
     if (a === undefined || a === null) return;

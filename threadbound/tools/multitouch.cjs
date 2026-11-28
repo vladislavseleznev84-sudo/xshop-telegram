@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) });
   const ev = (f, a) => page.evaluate(f, a); const wait = (ms) => page.waitForTimeout(ms);
   await page.goto('file://' + process.cwd() + '/dist/index.html'); await wait(1200);
-  await touch('touchStart', [[422, 177, 1]]); await touch('touchEnd', []); await wait(2400);
+  await touch('touchStart', [[422, 148, 1]]); await touch('touchEnd', []); await wait(2400);
   await ev(() => { const g = window.__game; g.story.skipIntro(); g.lock = 0; });
   const btn = await ev(() => ({ jx: TBInput.bx[0], jy: TBInput.by[0], ix: TBInput.bx[1], iy: TBInput.by[1] }));
   const x0 = await ev(() => window.__game.world.sol.x);

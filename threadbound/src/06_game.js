@@ -20,6 +20,13 @@ const ACH = [
   { id: 'springs', name: 'Прыг-скок', desc: 'Подпрыгнуть на 30 грибах-пружинах' },
 ];
 const START_ROW = 150, M_PER_TILE = 0.9;
+// cosmetics unlocked by total light shards collected across all chapters
+const SCARVES = [
+  { name: 'Золото', need: 0, c: ['#ffcf3f', '#e2931a'], only: 'sol' }, { name: 'Фиалка', need: 0, c: ['#9a63ff', '#5a34b8'], only: 'umbra' },
+  { name: 'Роза', need: 4, c: ['#ff8fb8', '#c2456f'] }, { name: 'Мята', need: 10, c: ['#7dffd0', '#2a9a78'] }, { name: 'Небо', need: 20, c: ['#8fd0ff', '#3a7ac2'] },
+  { name: 'Пурпур', need: 32, c: ['#d0a8ff', '#7a3ac2'] }, { name: 'Закат', need: 42, c: ['#ffb066', '#c24a2a'] }, { name: 'Радуга', need: 55, c: null },
+];
+const TRAILS = [{ name: 'Без следа', need: 0 }, { name: 'Искры', need: 6, col: ['#fff2b0', '#ffd060'] }, { name: 'Сердечки', need: 16, col: ['#ff8aa8', '#ffc0d0'] }, { name: 'Лепестки', need: 28, col: ['#ffc8e8', '#ffffff'] }, { name: 'Звёзды', need: 40, col: ['#bfe6ff', '#ffffff'] }, { name: 'Тени', need: 52, col: ['#7a4cff', '#2a1458'] }];
 // shown in the hint panel when the player makes no progress for a while (by last checkpoint)
 const CP_HELP = {
   0: 'Иди вправо. Камень и яму перепрыгни (кнопка ↑).',
@@ -45,7 +52,7 @@ class Game {
     this.cam = { x: 0, y: 0, zoom: 1, shx: 0, shy: 0 };
     this.parts = new Particles(260); this.rope = new Rope(14);
     this.ach = new Set(); this.toasts = []; this.subs = []; this.bubbles = []; this.overlay = null;
-    this.settings = { master: 0.8, music: 0.6, sfx: 0.8, fps: false };
+    this.settings = { master: 0.8, music: 0.6, sfx: 0.8, fps: false, cosm: { sol: 0, umbra: 1, trail: 0 } };
     this.loadSettings();
     this.scale = 4; this.dpr = 1; this.VW = 320; this.VH = 180;
     this.menuIdx = 0; this.sub = null; this.dragSlider = null; this.stats = null;
@@ -68,6 +75,10 @@ class Game {
     try { localStorage.setItem(ACH_KEY, JSON.stringify([...this.ach])); } catch (e) {}
   }
   applyVolumes() { if (typeof TBAudio !== 'undefined') TBAudio.setVolumes({ master: this.settings.master, music: this.settings.music, sfx: this.settings.sfx }); }
+  totalShards() { let n = 0; const d = this.chaptersDone || {}; for (const k in d) n += d[k].shards || 0; if (this.world && !(d[this.chapter])) n += this.world.shardsGot.size; else if (this.world && d[this.chapter]) n += Math.max(0, this.world.shardsGot.size - d[this.chapter].shards); return n; }
+  scarfFor(who, t) { const ci = (this.settings.cosm || {})[who]; const sc = SCARVES[ci]; const tot = this.totalShards(); if (!sc || sc.need > tot || (sc.only && sc.only !== who)) return null; if (!sc.c) return [`hsl(${(t * 140) % 360},90%,64%)`, `hsl(${(t * 140 + 40) % 360},70%,42%)`]; return sc.c; }
+  checkCosmeticUnlocks() { const tot = this.totalShards(), prev = this._cosmTot || 0; this._cosmTot = tot; if (!prev) return; for (const it of [...SCARVES, ...TRAILS]) if (it.need > prev && it.need <= tot) { this.toasts.push({ title: 'Новый наряд', text: it.name, t: 0, dur: 3.2 }); TBAudio.play('relic', { vol: 0.5, pitch: 1.3 }); } }
+  chapterStars(n) { const d = (this.chaptersDone || {})[n]; if (!d) return 0; let st = 1; if (d.shards >= Math.ceil(d.shardsMax * 0.8)) st = 2; if (d.shards >= Math.ceil(d.shardsMax * 0.9) && d.relics >= 3) st = 3; return st; }
   unlock(id) {
     if (this.ach.has(id)) return; this.ach.add(id); const a = ACH.find((x) => x.id === id);
     if (a) { this.toasts.push({ title: 'Достижение', text: a.name, t: 0, dur: 3.4 }); TBAudio.play('shard', { vol: 0.8, pitch: 0.8 }); }
@@ -77,7 +88,7 @@ class Game {
   // ───────── setup ─────────
   boot() {
     this.bgs = {}; this.tileCache = {};
-    this.chapter = 1; this.loadChapter(1, this.saved && (this.saved.chapter || 1) === 1 ? this.saved.save : null, true);
+    this.chapter = 1; this.loadChapter(1, this.saved && (this.saved.chapter || 1) === 1 ? this.saved.save : null, true); this._cosmTot = this.totalShards();
     this.resize();
     this.state = 'menu'; this.fade = 1; this.fadeTo = 0;
     this.applyVolumes();
@@ -98,7 +109,7 @@ class Game {
   newWorld(save, keepCam) {
     const sv = save ? JSON.parse(JSON.stringify(save)) : null;
     this.world = new World(this.level, sv ? Object.assign({ cp: 0, shards: [], relics: [], levers: [], lamps: [], deaths: 0, time: 0, lore: [] }, sv) : null);
-    this.rope.ready = false; this.parts.p.length = 0;
+    this._cosmTot = this.totalShards(); this.rope.ready = false; this.parts.p.length = 0;
     this.snapCam(); this.hintShown = null; this.subs = []; this.bubbles = []; this._prog = null; this._haul = 0;
     if (this.story) this.story.reset(this.world);
   }
@@ -186,7 +197,7 @@ class Game {
     else if (st === 'win' || st === 'win2') want = 'menu';
     else if (st === 'story') want = ov && ov.kind === 'memory' ? 'memory' : (ov ? 'menu' : 'cave');
     else if (st === 'settings') want = this.returnTo === 'pause' ? 'cave' : 'menu';
-    else if (st === 'help' || st === 'ach' || st === 'chapters') want = this.returnTo === 'pause' ? 'cave' : 'menu';
+    else if (st === 'help' || st === 'ach' || st === 'chapters' || st === 'album' || st === 'cosm') want = this.returnTo === 'pause' ? 'cave' : 'menu';
     const duck = (st === 'pause' || (st === 'settings' && this.returnTo === 'pause')) ? 0.4 : 1;
     if (want !== this._mWant) {
       const prev = this._mWant; this._mWant = want;
@@ -213,7 +224,7 @@ class Game {
     this.t += dt;
     this.fade += clamp(this.fadeTo - this.fade, -dt * this.fadeSpeed, dt * this.fadeSpeed);
     if (this.state === 'menu') { this.world.t += dt; this.world.chars.forEach((c) => { c.asleep = 0; this._idleAnim(c, dt); }); this.menuCam(dt); this.ambientFx(dt); this.parts.update(dt, this.world); return; }
-    if (this.state === 'pause' || this.state === 'settings' || this.state === 'ach' || this.state === 'win2' || this.state === 'help' || this.state === 'chapters') { return; }
+    if (this.state === 'pause' || this.state === 'settings' || this.state === 'ach' || this.state === 'win2' || this.state === 'help' || this.state === 'chapters' || this.state === 'album' || this.state === 'cosm') { return; }
     if (this.state === 'story') { if (this.story) this.story.updateOverlay(dt, first); this.parts.update(dt, this.world); return; }
     if (this.state === 'win') { this.updateWin(dt, first); return; }
     if (this.state !== 'play') return;
@@ -231,7 +242,7 @@ class Game {
     I.followOn = w.follow; I.tint.ability = w.a.id === 'sol' ? '#ffd76a' : '#b99cff'; I.tint.swap = w.a.id === 'sol' ? '#ffe9a0' : '#a8b8ff';
     if (this.story) this.story.update(dt);
     w.step(dt, inp);
-    this.handleEvents(w.events); w.events.length = 0;
+    this.handleEvents(w.events); w.events.length = 0; this.updateAmbient(dt);
     this.updateCam(dt);
     // rope
     const A = w.sol, B = w.umbra;
@@ -280,6 +291,43 @@ class Game {
   }
   // hero voices (wordless reaction sounds): TBAudio.voice(who, kind, opts) — kinds: jump land hurt death pulse shade shard joy hug worry swap spring effort rescue cheer yawn hum gasp call giggle wow think
   voice(who, kind, opts) { try { if (TBAudio.voice) TBAudio.voice(who, kind, opts); } catch (e) {} }
+  // ───────── living heroes: ambient behaviours derived from the situation (edge teeter, look around, yawn, lean together, shiver, scared fall, push, strain…) ─────────
+  updateAmbient(dt) {
+    const w = this.world; if (!w) return;
+    for (const c of w.chars) {
+      const o = c === w.sol ? w.umbra : w.sol; let amb = null; const f = c.face || 1; const act = c === w.a, still = Math.abs(c.vx) < 10;
+      if (c.dead || c.asleep > 0 || w.won || c.emoteKind || this.state !== 'play') amb = null;
+      else if (act && w.reeling) amb = 'strain';
+      else if (!c.ground) { if (c.vy * (c.g || 1) > 240) amb = 'scared'; else if (c.vy * (c.g || 1) < -100 && o.y < c.y - 30) amb = 'lookup'; }
+      else if (c.anim === 'land') amb = null;
+      else if (still && c.ground) {
+        const cmdx = c.cmd ? c.cmd.mx : 0; const ax = c.x + c.w / 2 + f * 10, ay = c.y + c.h + 2;
+        const ahead = w.isSolidTile(w.tileAt(Math.floor(ax / TS), Math.floor((c.y + c.h - 3) / TS)));
+        if (act && Math.abs(cmdx) > 0.3 && ahead) amb = 'push';
+        else if (!c.gref && Math.abs(cmdx) < 0.1 && c.animT > 0.5 && !w.isSolidTile(w.tileAt(Math.floor((c.x + c.w / 2 + f * 7) / TS), Math.floor(ay / TS))) && w.tileAt(Math.floor((c.x + c.w / 2 + f * 7) / TS), Math.floor(ay / TS)) !== T_PLAT && w.tileAt(Math.floor((c.x + c.w / 2 + f * 7) / TS), Math.floor(ay / TS)) !== T_SPIKE) amb = 'teeter';
+        else if (c.anim === 'idle') {
+          const t0 = c.animT, near = Math.abs(w.cx(o) - w.cx(c)) < 26 && o.anim === 'idle' && o.animT > 3;
+          if (this.level.biome === 'sky' && t0 > 1.4) amb = 'shiver';
+          else if (near && t0 > 3.5) amb = 'lean';
+          else if (t0 > 9) amb = 'sit'; else if (t0 > 6.5) amb = 'yawn'; else if (t0 > 3) amb = 'lookaround';
+        }
+      }
+      if (amb !== c.amb) {
+        const prev = c.amb; c.amb = amb;
+        if (amb === 'yawn') this.voice(c.id, 'yawn', { vol: 0.7 }); else if (amb === 'scared') this.voice(c.id, 'gasp', { vol: 0.7 }); else if (amb === 'teeter') this.voice(c.id, 'worry', { vol: 0.6 }); else if (amb === 'strain') this.voice(c.id, 'effort', { vol: 0.6 }); else if (amb === 'lean' && Math.random() < 0.6) this.voice(c.id, 'hum', { vol: 0.5 });
+        if (amb === 'lean') this.bubbles.push({ who: c.id, icon: 'heart', t: 0, dur: 1.2 });
+      }
+      const P = this.parts, px = w.cx(c), py = c.y;
+      { const tr = TRAILS[(this.settings.cosm || {}).trail || 0]; if (tr && tr.col && tr.need <= this.totalShards() && (Math.abs(c.vx) > 40 || !c.ground) && !c.dead && Math.random() < dt * 20) { const cc = tr.col[Math.random() < 0.5 ? 0 : 1], k = TRAILS.indexOf(tr);
+        P.add({ x: px - (c.face || 1) * 4 + (Math.random() - 0.5) * 4, y: py + 7 + (Math.random() - 0.5) * 5, vx: -(c.face || 1) * 6 + (Math.random() - 0.5) * 10, vy: k === 3 ? 8 + Math.random() * 6 : -6 - Math.random() * 8, life: 0.7 + Math.random() * 0.4, col: cc, size: k === 2 || k === 4 ? 2 : 1, add: k !== 3, flick: k === 1 || k === 4 ? 14 : 0, g: k === 3 ? 14 : 0, drag: 1 }); } }
+      if (c.amb === 'scared' && Math.random() < dt * 14) P.add({ x: px + (Math.random() - 0.5) * 8, y: py + 2, vx: (Math.random() - 0.5) * 14, vy: -12 - Math.random() * 12, life: 0.45, col: '#a8d8ff', size: 1, add: false });
+      if (c.amb === 'teeter' && Math.random() < dt * 5) P.add({ x: px + (Math.random() - 0.5) * 6, y: py - 1, vx: 0, vy: 10, life: 0.6, col: '#a8d8ff', size: 1, add: false, g: 60 });
+      if (c.amb === 'shiver' && Math.random() < dt * 4) P.add({ x: px + c.face * 5, y: py + 3, vx: c.face * (8 + Math.random() * 6), vy: -4, life: 0.8, col: '#eaf6ff', size: 2, add: false, drag: 1.5 });
+      if (c.amb === 'sit' && Math.random() < dt * 0.8) P.add({ x: px + 4, y: py - 4, vx: 3, vy: -8, life: 1.6, col: '#e8d8ff', size: 1, add: true, flick: 6 });
+      if (c.amb === 'strain' && Math.random() < dt * 6) P.add({ x: px + (Math.random() - 0.5) * 6, y: py + 6, vx: (Math.random() - 0.5) * 16, vy: -6, life: 0.4, col: '#ffe9a0', size: 1, add: true });
+      if (c.emoteKind === 'dizzy' && Math.random() < dt * 18) { const a = this.t * 8; P.add({ x: px + Math.cos(a) * 6, y: py - 3 + Math.sin(a) * 2, vx: 0, vy: 0, life: 0.3, col: '#ffe36a', size: 2, add: true }); }
+    }
+  }
   _idleAnim(c, dt) { c.animT += dt; c.anim = 'idle'; }
   menuCam(dt) {
     const w = this.world; const tx = clamp(w.lv.start.sol.x - this.VW * 0.3 + Math.sin(this.t * 0.2) * 14, 0, w.W * TS - this.VW);
@@ -311,24 +359,24 @@ class Game {
       switch (e.type) {
         case 'step': A.play('step', { pan: pan(e.x), vol: e.c === 'sol' ? 0.55 : 0.45, pitch: e.c === 'sol' ? 1 : 0.8 }); if (Math.random() < 0.4) P.add({ x: e.x + 4, y: w[e.c].y + 11, vx: (Math.random() - 0.5) * 8, vy: -6, life: 0.4, col: '#a58a7a', size: 1, add: false }); break;
         case 'jump': A.play(e.c === 'sol' ? 'jump_sol' : 'jump_umbra', { pan: pan(e.x) }); if (Math.random() < 0.45) this.voice(e.c, 'jump', { pan: pan(e.x) }); break;
-        case 'land': A.play('land', { vol: clamp(e.v, 0.2, 1), pan: pan(e.x) }); if (e.v > 0.85) this.voice(e.c, 'land', { vol: e.v }); for (let i = 0; i < 4; i++) P.add({ x: e.x + 4, y: e.y + 11, vx: (Math.random() - 0.5) * 40, vy: -8 - Math.random() * 10, life: 0.4, col: '#b79a86', size: 1, add: false, drag: 2 }); break;
+        case 'land': if (e.v > 1.0) { const lc = w[e.c]; if (lc) { lc.emoteKind = 'dizzy'; lc.emoteT = 1.0; } } A.play('land', { vol: clamp(e.v, 0.2, 1), pan: pan(e.x) }); if (e.v > 0.85) this.voice(e.c, 'land', { vol: e.v }); for (let i = 0; i < 4; i++) P.add({ x: e.x + 4, y: e.y + 11, vx: (Math.random() - 0.5) * 40, vy: -8 - Math.random() * 10, life: 0.4, col: '#b79a86', size: 1, add: false, drag: 2 }); break;
         case 'pulse': A.play('pulse'); this.voice('sol', 'pulse'); P.burst(e.x, e.y, 18, '#ffe9a0', 90, 0.7, 0, true); break;
         case 'shade': A.play('shade'); this.voice('umbra', 'shade'); P.burst(w.cx(w.umbra), w.cy(w.umbra), 14, '#9a63ff', 50, 0.8, 0, true); break;
         case 'lever': A.play('lever'); this.voice(w.a.id, 'effort'); this.unlockLater = 0; break;
         case 'plate': A.play('plate', { vol: e.on ? 0.9 : 0.5 }); break;
         case 'door': A.play('door'); w.shake = Math.max(w.shake, 0.25); break;
         case 'lantern': A.play('lantern'); P.burst(e.x, e.y, 16, '#ffc27a', 60, 0.9, -20, true); break;
-        case 'shard': A.play('shard'); this.voice(Math.random() < 0.5 ? 'sol' : 'umbra', Math.random() < 0.7 ? 'joy' : 'wow', { vol: 0.8 }); P.burst(e.x, e.y, 14, '#fff2b8', 70, 0.8, 0, true); this.toasts.push({ title: 'Осколок света', text: w.shardsGot.size + ' / ' + w.shards.length, t: 0, dur: 1.8, small: true }); break;
+        case 'shard': this._combo = (this.t - (this._shardT || -9) < 3.2) ? (this._combo || 0) + 1 : 1; this._shardT = this.t; if (this._combo >= 3) this.toasts.push({ title: 'Серия', text: '×' + this._combo, t: 0, dur: 1.0, small: true }); A.play('shard', { pitch: 1 + 0.07 * Math.min(this._combo - 1, 7) }); this.checkCosmeticUnlocks(); this.voice(Math.random() < 0.5 ? 'sol' : 'umbra', Math.random() < 0.7 ? 'joy' : 'wow', { vol: 0.8 }); P.burst(e.x, e.y, 14, '#fff2b8', 70, 0.8, 0, true); this.toasts.push({ title: 'Осколок света', text: w.shardsGot.size + ' / ' + w.shards.length, t: 0, dur: 1.8, small: true }); break;
         case 'relic': A.play('relic'); P.burst(e.x, e.y, 30, '#d9c8ff', 80, 1.2, 0, true); this.persist(); if (w.relicsGot.size >= 3) this.unlock('secret'); break;
-        case 'checkpoint': A.play('checkpoint'); P.burst(e.x, e.y, 18, '#ffd27a', 50, 1, -10, true); this.persist(); this.toasts.push({ title: 'Огонь памяти', text: 'Прогресс сохранён', t: 0, dur: 1.8, small: true }); break;
+        case 'checkpoint': { const pc = w.p; if (pc && !pc.emoteKind) { pc.emoteKind = 'wave'; pc.emoteT = 1.0; } } A.play('checkpoint'); P.burst(e.x, e.y, 18, '#ffd27a', 50, 1, -10, true); this.persist(); this.toasts.push({ title: 'Огонь памяти', text: 'Прогресс сохранён', t: 0, dur: 1.8, small: true }); break;
         case 'death': A.play('death'); this.voice(e.c, 'death'); this.voice(e.c === 'sol' ? 'umbra' : 'sol', 'gasp'); P.burst(e.x, e.y, 26, '#ff7a8a', 90, 0.9, 120, true); break;
         case 'respawn': A.play('respawn'); this.snapCam(); this.rope.ready = false; break;
-        case 'swap': A.play('swap'); this.voice(e.to, 'swap', { vol: 0.7 }); break;
+        case 'swap': { const nc = w[e.to]; if (nc && !nc.emoteKind) { nc.emoteKind = 'ready'; nc.emoteT = 0.35; } } A.play('swap'); this.voice(e.to, 'swap', { vol: 0.7 }); break;
         case 'follow': A.play('ui', { pitch: e.on ? 1.2 : 0.8 }); this.toasts.push({ title: e.on ? 'Напарник следует' : 'Напарник ждёт', text: '', t: 0, dur: 1.2, small: true }); break;
         case 'crumble': A.play('crumble', { pan: pan(e.x) }); break;
         case 'lift': A.play('lift'); break;
         case 'win': A.play('win'); this.voice('sol', 'cheer'); setTimeout(() => this.voice('umbra', 'cheer'), 250); break;
-        case 'spring': this.voice(Math.random() < 0.5 ? 'sol' : 'umbra', 'spring', { vol: 0.9 }); A.play('jump_sol', { pitch: 1.6, vol: 0.9 }); P.burst(e.x, e.y, 8, '#ffb8ff', 50, 0.5, 60, true); this._springs = (this._springs || 0) + 1; if (this._springs >= 30) this.unlock('springs'); break;
+        case 'spring': { const c = [w.sol, w.umbra].sort((p, q) => Math.hypot(w.cx(p) - e.x, w.cy(p) - e.y) - Math.hypot(w.cx(q) - e.x, w.cy(q) - e.y))[0]; c.emoteKind = 'laugh'; c.emoteT = 0.9; } this.voice(Math.random() < 0.5 ? 'sol' : 'umbra', 'spring', { vol: 0.9 }); A.play('jump_sol', { pitch: 1.6, vol: 0.9 }); P.burst(e.x, e.y, 8, '#ffb8ff', 50, 0.5, 60, true); this._springs = (this._springs || 0) + 1; if (this._springs >= 30) this.unlock('springs'); break;
         case 'press': A.play('crumble', { vol: 0.9 }); w.shake = Math.max(w.shake, 0.3); P.burst(e.x, e.y, 6, '#c8c8d8', 40, 0.4, 80, false); break;
         case 'sensor': A.play('lantern', { pitch: 1.4 }); P.burst(e.x, e.y, 14, '#9af0ff', 60, 0.8, -10, true); break;
         case 'gravflip': A.play('shade', { vol: 0.8, pitch: 1.3 }); P.burst(e.x, e.y, 12, '#c8a0ff', 60, 0.7, 0, true); break;
@@ -490,13 +538,13 @@ class Game {
     sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over';
   }
   lightList(camX, camY, t) {
-    const w = this.world, L = []; const push = (x, y, r, col, a) => { const sx = x - camX, sy = y - camY; if (sx < -r || sy < -r || sx > this.VW + r || sy > this.VH + r) return; L.push({ x: sx, y: sy, r, col, a }); };
+    const w = this.world, L = []; const push = (x, y, r, col, a, sh) => { const sx = x - camX, sy = y - camY; if (sx < -r || sy < -r || sx > this.VW + r || sy > this.VH + r) return; L.push({ x: sx, y: sy, r, col, a, wx: x, wy: y, sh: !!sh }); };
     const fl = 1 + Math.sin(t * 9) * 0.03 + Math.sin(t * 23) * 0.02;
     const sol = w.sol, um = w.umbra; let sr = 82 * fl; if (sol.dead) sr *= 0.4;
-    push(w.cx(sol), w.cy(sol) - 2, sr, '#ffe2a0', 1); push(w.cx(um), w.cy(um) - 2, 44 * fl, '#8d6cff', um.shade > 0 ? 0.9 : 0.65);
+    push(w.cx(sol), w.cy(sol) - 2, sr, '#ffe2a0', 1, true); push(w.cx(um), w.cy(um) - 2, 44 * fl, '#8d6cff', um.shade > 0 ? 0.9 : 0.65, true);
     for (const p of w.pulses) push(p.x, p.y, p.r * 1.25 + 20, p.kind === 'sol' ? '#fff0c0' : '#7a4cff', (1 - p.t / 0.9) * (p.kind === 'sol' ? 1.1 : 0.7));
-    for (const l of w.lanterns) push(l.x * TS + 8, l.y * TS + 8, l.glow > 0.05 ? 58 + 10 * l.glow : 20, l.glow > 0.05 ? '#ffb464' : '#6a3a30', 0.35 + 0.65 * l.glow);
-    for (const k of w.cps) { const on = w.cpPos.id === k.id; push(k.x * TS + 8, k.y * TS + 6, on ? 52 : 22, on ? '#ffc26a' : '#5a6a9a', on ? 0.85 : 0.35); }
+    for (const l of w.lanterns) push(l.x * TS + 8, l.y * TS + 8, l.glow > 0.05 ? 58 + 10 * l.glow : 20, l.glow > 0.05 ? '#ffb464' : '#6a3a30', 0.35 + 0.65 * l.glow, l.glow > 0.4);
+    for (const k of w.cps) { const on = w.cpPos.id === k.id; push(k.x * TS + 8, k.y * TS + 6, on ? 52 : 22, on ? '#ffc26a' : '#5a6a9a', on ? 0.85 : 0.35, on); }
     for (const s of w.shards) if (!s.got) push(s.x * TS + 8, s.y * TS + 8, 22, '#ffe9a0', 0.55);
     for (const r of w.relics) if (!r.got) push(r.x * TS + 8, r.y * TS + 8, 40, '#c8a8ff', 0.8 + Math.sin(t * 3) * 0.15);
     for (const g of w.ghosts) { const v = clamp(g.vis / 1.2, 0, 1); if (v > 0) push(g.rx + g.rw / 2, g.ry, 34, '#8affea', 0.7 * v); }
@@ -511,8 +559,21 @@ class Game {
     for (const g of w.ghosts) if (g.perm && (g.grow || 0) > 0.02) push(g.rx + g.rw / 2, g.ry, 26 + 12 * g.grow, '#7affc8', 0.55 * g.grow); else if (g.perm) push(g.rx + g.rw / 2, g.ry - 3, 14, '#ff9ad8', 0.4);
     for (const z of w.gravs) push(z.rx + z.rw / 2, z.ry + z.rh / 2, Math.max(z.rw, z.rh) * 0.6, '#9a6aff', 0.35);
     for (const pr of w.presses) if (pr.warn > 0) push(pr.rx + pr.rw / 2, pr.ry0 + pr.dy + pr.rh + 6, 28, '#ff5a4a', pr.warn * 0.8);
-    if (this.level.decor) for (const d of this.level.decor) { if (d.torch) { push(d.x, d.y + 2, 54 + Math.sin(t * 9 + d.x) * 3, d.col, 0.8); continue; } if (d.glow) { push(d.x, d.y, 26, d.col, 0.45 + 0.1 * Math.sin(t * 2 + d.x)); continue; } if (d.x < camX - 30 || d.x > camX + this.VW + 30 || d.y < camY - 30 || d.y > camY + this.VH + 30) continue; push(d.x, d.y, 22, d.col, 0.5 + 0.12 * Math.sin(t * 1.7 + d.x)); }
+    if (this.level.decor) for (const d of this.level.decor) { if (d.torch) { push(d.x, d.y + 2, 54 + Math.sin(t * 9 + d.x) * 3, d.col, 0.8, true); continue; } if (d.glow) { push(d.x, d.y, 26, d.col, 0.45 + 0.1 * Math.sin(t * 2 + d.x)); continue; } if (d.x < camX - 30 || d.x > camX + this.VW + 30 || d.y < camY - 30 || d.y > camY + this.VH + 30) continue; push(d.x, d.y, 22, d.col, 0.5 + 0.12 * Math.sin(t * 1.7 + d.x)); }
     return L;
+  }
+  // 2D visibility polygon from (wx,wy) world px, radius r px — rays marched through the tile grid (DDA); returns number of points written to this._poly (screen coords)
+  visPoly(wx, wy, r, rays, camX, camY) {
+    const w = this.world, P = this._poly || (this._poly = new Float32Array(2 * 140)); const px = wx / TS, py = wy / TS, maxT = r / TS;
+    if (w.isSolidTile(w.tileAt(Math.floor(px), Math.floor(py)))) return 0;
+    for (let i = 0; i < rays; i++) {
+      const a = i / rays * 6.283185, dx = Math.cos(a), dy = Math.sin(a); let mx = Math.floor(px), my = Math.floor(py);
+      const sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1, tdx = dx === 0 ? 1e9 : Math.abs(1 / dx), tdy = dy === 0 ? 1e9 : Math.abs(1 / dy);
+      let tmx = dx === 0 ? 1e9 : (dx > 0 ? mx + 1 - px : px - mx) * tdx, tmy = dy === 0 ? 1e9 : (dy > 0 ? my + 1 - py : py - my) * tdy, t = maxT;
+      for (let n = 0; n < 40; n++) { let tt; if (tmx < tmy) { tt = tmx; mx += sx; tmx += tdx; } else { tt = tmy; my += sy; tmy += tdy; } if (tt >= maxT) break; if (w.isSolidTile(w.tileAt(mx, my))) { t = tt + 0.03; break; } }
+      P[i * 2] = (px + dx * t) * TS - camX; P[i * 2 + 1] = (py + dy * t) * TS - camY;
+    }
+    return rays;
   }
   drawLights(sc, camX, camY, z, t) {
     const lc = this.lctx, w = this.world; const amb = hex(z.amb).map((v) => Math.min(255, v * 1.75));
@@ -522,7 +583,16 @@ class Game {
     lc.fillStyle = `rgb(${Math.min(255, amb[0] * (1 + boost))|0},${Math.min(255, amb[1] * (1 + boost))|0},${Math.min(255, amb[2] * (1 + boost))|0})`; lc.fillRect(0, 0, this.VW, this.VH);
     lc.globalCompositeOperation = 'lighter';
     const L = this.lightList(camX, camY, t);
-    for (const l of L) { lc.globalAlpha = Math.min(1, l.a); lc.drawImage(lightSprite(l.col), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2); }
+    const shadowsOn = !this.lowFx && this.settings.shadows !== false; let nsh = 0;
+    for (const l of L) {
+      const spr = lightSprite(l.col), a = Math.min(1, l.a);
+      if (shadowsOn && l.sh && nsh < 9 && l.r >= 30) {
+        const rays = l.r > 60 ? 96 : 56, n = this.visPoly(l.wx, l.wy, l.r, rays, camX, camY);
+        if (n) { nsh++; lc.globalAlpha = a * 0.22; lc.drawImage(spr, l.x - l.r, l.y - l.r, l.r * 2, l.r * 2); // soft penumbra: a little light leaks into the dark
+          lc.save(); lc.beginPath(); const P = this._poly; lc.moveTo(P[0], P[1]); for (let i = 1; i < n; i++) lc.lineTo(P[i * 2], P[i * 2 + 1]); lc.closePath(); lc.clip(); lc.globalAlpha = a; lc.drawImage(spr, l.x - l.r, l.y - l.r, l.r * 2, l.r * 2); lc.restore(); continue; }
+      }
+      lc.globalAlpha = a; lc.drawImage(spr, l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
+    }
     lc.globalAlpha = 1; lc.globalCompositeOperation = 'source-over';
     sc.globalCompositeOperation = 'multiply'; sc.drawImage(this.light, 0, 0); sc.globalCompositeOperation = 'lighter';
     for (const l of L) if (l.a > 0.5 && l.r < 120) { sc.globalAlpha = Math.min(0.3, l.a * 0.16); sc.drawImage(lightSprite(l.col, true), l.x - l.r * 0.7, l.y - l.r * 0.7, l.r * 1.4, l.r * 1.4); }
@@ -609,8 +679,8 @@ class Game {
       const fx = c.x + c.w / 2 - camX, fy = c.y + c.h - camY;
       const o = c === w.sol ? w.umbra : w.sol;
       if (c.ground && Math.abs(c.vx) < 5 && !c.dead && !c.cmd?.mx && Math.abs(w.cx(o) - w.cx(c)) < 90 && Math.abs(w.cx(o) - w.cx(c)) > 3) c.face = Math.sign(w.cx(o) - w.cx(c));
-      let pose = poseFor(c, t, w); if (c.emoteKind) pose = this.emotePose(c, pose, t);
-      if (c.anim === 'idle' && c.animT > 6 && !c.emoteKind) { pose.sy = 0.86; pose.sx = 1.1; pose.armL = pose.armR = -1; if (Math.sin(t * 0.9 + (c.id === 'sol' ? 0 : 2)) > 0.6) pose.eyes = 'closed'; }
+      let pose = poseFor(c, t, w); pose.scarf = this.scarfFor(c.id, t); if (c.emoteKind) pose = this.emotePose(c, pose, t); else if (c.amb) pose = this.ambPose(c, pose, t, o);
+      if (!c.emoteKind && !c.amb) { const dx = w.cx(o) - w.cx(c), dy = w.cy(o) - w.cy(c); if (Math.abs(dx) < 120 && Math.abs(dy) < 80) pose.look = [Math.abs(dx) > 6 ? Math.sign(dx) * (Math.sign(dx) === (c.face || 1) ? 1 : 0) : 0, dy < -26 ? -1 : dy > 26 ? 1 : 0]; }
       // shadow blob
       if (c.ground && !c.dead) { sc.globalAlpha = 0.28; R(sc, fx - 4, fy - 1, 8, 2, '#000'); sc.globalAlpha = 1; }
       if (!c.dead) { sc.globalCompositeOperation = 'lighter'; sc.globalAlpha = c.id === 'sol' ? 0.30 : 0.22; const hs = lightSprite(c.id === 'sol' ? '#ffe2a0' : '#8d6cff', true); const hr = c.id === 'sol' ? 17 : 13; sc.drawImage(hs, fx - hr, fy - 6 - hr, hr * 2, hr * 2); sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over'; }
@@ -623,13 +693,33 @@ class Game {
       }
     }
   }
+  ambPose(c, pose, t, o) {
+    const f = c.face || 1, ph = t * 14 + (c.id === 'umbra' ? 1.3 : 0);
+    switch (c.amb) {
+      case 'teeter': pose.armL = Math.sin(ph); pose.armR = -Math.sin(ph); pose.lean = -f; pose.mouth = 'o'; pose.shake = Math.sin(t * 30) > 0.5 ? 1 : 0; pose.eyes = 'open'; break;
+      case 'push': pose.lean = f; pose.armL = pose.armR = 0.4; pose.eyes = 'closed'; pose.foot = [Math.sin(t * 20) > 0 ? -1 : 0, 0, Math.sin(t * 20) > 0 ? 0 : -1, 0]; pose.sx = 0.97; break;
+      case 'strain': pose.eyes = 'closed'; pose.armL = pose.armR = 0.7; pose.shake = Math.sin(t * 45) > 0.4 ? 1 : 0; pose.sy = 0.96; pose.mouth = 'o'; break;
+      case 'lookaround': pose.look = [Math.sin(t * 1.5 + (c.id === 'umbra' ? 2 : 0)) > 0 ? 1 : -1, Math.sin(t * 0.7) > 0.7 ? -1 : 0]; break;
+      case 'yawn': pose.eyes = 'closed'; pose.sy = 1.08 + 0.04 * Math.sin(t * 5); pose.sx = 0.95; pose.armL = pose.armR = 1.2; pose.mouth = 'open'; break;
+      case 'sit': pose.sy = 0.86; pose.sx = 1.1; pose.armL = pose.armR = -1; if (Math.sin(t * 0.9 + (c.id === 'sol' ? 0 : 2)) > 0.6) pose.eyes = 'closed'; pose.mouth = 'smile'; break;
+      case 'lean': { const d = Math.sign(o.x - c.x) || f; c.face = d; pose.lean = d; pose.sy = 0.92; pose.sx = 1.06; pose.eyes = Math.sin(t * 0.8 + (c.id === 'sol' ? 0 : 1)) > 0.3 ? 'closed' : 'open'; pose.mouth = 'smile'; pose.armL = pose.armR = -0.6; break; }
+      case 'shiver': pose.shake = Math.sin(t * 55) > 0 ? 1 : -1; pose.armL = pose.armR = 0.2; pose.mouth = 'wavy'; pose.sx = 0.96; pose.look = [0, 1]; break;
+      case 'scared': pose.armL = 1.2 * Math.sin(ph); pose.armR = 1.2 * Math.cos(ph); pose.mouth = 'o'; pose.eyes = 'open'; pose.sy = 1.12; pose.sx = 0.92; break;
+      case 'lookup': pose.look = [0, -1]; pose.mouth = null; break;
+    }
+    return pose;
+  }
   emotePose(c, pose, t) {
     const k = c.emoteKind;
     if (k === 'hug') { pose.armL = pose.armR = 1.1; pose.eyes = 'closed'; pose.sx = 1.05; pose.bob = 0; }
-    else if (k === 'joy') { pose.eyes = 'happy'; pose.armL = pose.armR = 1.3; pose.bob = -Math.abs(Math.round(Math.sin(t * 12) * 2)); }
+    else if (k === 'joy') { pose.mouth = 'open'; pose.eyes = 'happy'; pose.armL = pose.armR = 1.3; pose.bob = -Math.abs(Math.round(Math.sin(t * 12) * 2)); }
     else if (k === 'worry') { pose.eyes = 'open'; pose.armL = pose.armR = 0.2; pose.bob = Math.round(Math.sin(t * 40) * 0.6); }
     else if (k === 'sit') { pose.sy = 0.85; pose.sx = 1.1; pose.eyes = 'closed'; }
-    else if (k === 'look') { pose.eyes = 'open'; }
+    else if (k === 'look') { pose.eyes = 'open'; pose.look = [0, -1]; }
+    else if (k === 'wave') { pose.armR = 1.3 * (Math.sin(t * 14) > 0 ? 1 : 0.4); pose.mouth = 'smile'; pose.eyes = 'happy'; }
+    else if (k === 'laugh') { pose.eyes = 'happy'; pose.mouth = 'open'; pose.bob = -Math.abs(Math.round(Math.sin(t * 16) * 2)); pose.armL = pose.armR = 1; }
+    else if (k === 'dizzy') { pose.eyes = Math.sin(t * 9) > 0 ? 'x' : 'closed'; pose.shake = Math.sin(t * 12) > 0 ? 1 : -1; pose.mouth = 'o'; pose.armL = pose.armR = 0.3; }
+    else if (k === 'ready') { pose.bob = -2; pose.sy = 1.1; pose.sx = 0.94; pose.eyes = 'open'; pose.mouth = 'smile'; }
     return pose;
   }
 }

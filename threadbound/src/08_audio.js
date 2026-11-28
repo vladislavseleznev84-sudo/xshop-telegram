@@ -105,6 +105,7 @@ const TBAudio = (function () {
     try { comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.006; comp.release.value = 0.3; } catch (e) {}
     master = gain(L0.master); master.connect(comp); comp.connect(ctx.destination);
     sfxBus = gain(L0.sfx); sfxBus.connect(master);
+    voxBus = gain(VOX_LVL); voxBus.connect(sfxBus);
     musBus = gain(L0.mus); musBus.connect(master);
     noiseBuf = makeNoise(2);
     revIn = gain(1);
@@ -309,22 +310,34 @@ const TBAudio = (function () {
   };
 
   // ---------- biomes / generative music ----------
+  // Each biome: a scale, a slow chord progression (pads; melody endings land on chord tones), a fixed pulse
+  // (beat + a few rhythm cells) and one main timbre — so every biome has its own clear, calm character.
+  // prog chords are semitones above root; melody range is scale degrees lo..hi (above root * 2^oct).
   const BIOMES = {
     cave:   { root: 110, oct: 1, scale: [0, 3, 5, 7, 10], drone: [55, 55.35], dType: 'sawtooth', dFT: 'lowpass', dLP: 150, dVol: 0.045,
-              air: 0.025, airF: 420, windF: 320, wind: 0.25, timbres: ['soft', 'soft', 'soft', 'triangle'], gap: [4, 9], nv: 0.075, d: [2.5, 4],
-              pad: [0, 7, 15], padType: 'triangle', padLP: 480, drips: true },
-    forest: { root: 146.83, oct: 1, scale: [0, 2, 4, 6, 7, 9, 11], drone: [73.42, 73.7], dType: 'triangle', dFT: 'lowpass', dLP: 420, dVol: 0.035,
-              air: 0.018, airF: 1800, windF: 700, wind: 0.3, timbres: ['shimmer', 'soft', 'sine', 'bell'], gap: [3.5, 8], nv: 0.065, d: [2, 3.5],
-              pad: [0, 4, 7, 11], padType: 'triangle', padLP: 900, drips: false },
-    sky:    { root: 196, oct: 1, scale: [0, 2, 4, 7, 9], drone: [98, 98.3], dType: 'sine', dFT: 'lowpass', dLP: 600, dVol: 0.03,
-              air: 0.025, airF: 3200, windF: 900, wind: 0.9, timbres: ['glass', 'glass', 'sine'], gap: [3.5, 8], nv: 0.055, d: [1.5, 3],
-              pad: [0, 7, 14], padType: 'sine', padLP: 1500, drips: false },
-    city:   { root: 130.81, oct: 1, scale: [0, 2, 4, 5, 7, 9], drone: [65.41, 65.6], dType: 'triangle', dFT: 'lowpass', dLP: 300, dVol: 0.035,
-              air: 0.015, airF: 600, windF: 500, wind: 0.35, timbres: ['gold', 'soft', 'triangle'], gap: [4, 8], nv: 0.06, d: [2.5, 4.5],
-              pad: [0, 4, 7, 11], padType: 'triangle', padLP: 800, drips: false, ticks: true },
-    source: { root: 164.81, oct: 1, scale: [0, 2, 4, 7, 11], drone: [82.41, 82.9, 123.6], dType: 'sawtooth', dFT: 'bandpass', dLP: 700, dQ: 2, dVol: 0.025,
-              air: 0.018, airF: 2400, windF: 600, wind: 0.3, timbres: ['choir', 'soft', 'bell', 'sine'], gap: [4, 8], nv: 0.065, d: [3, 5],
-              pad: [0, 7, 11, 16], padType: 'triangle', padLP: 900, drips: false }
+              air: 0.025, airF: 420, windF: 320, wind: 0.25, timbres: ['soft', 'soft', 'triangle'], gap: [5, 10], nv: 0.07, d: [2.5, 4],
+              beat: 0.8, rhythm: [[1, 1, 2], [1.5, 0.5, 2], [2, 2]], lo: 0, hi: 7,
+              prog: [[0, 7, 15], [-4, 3, 8], [-2, 5, 10], [0, 7, 15]], padType: 'triangle', padLP: 480, drips: true },
+    // II luminous forest: D lydian, harp-like plucks + shimmer, gentle lilting pulse, I – II – vi – V
+    forest: { root: 146.83, oct: 1, scale: [0, 2, 4, 6, 7, 9, 11], drone: [73.42, 73.7], dType: 'triangle', dFT: 'lowpass', dLP: 420, dVol: 0.032,
+              air: 0.016, airF: 1800, windF: 700, wind: 0.3, timbres: ['harp', 'harp', 'shimmer', 'bell'], gap: [3.5, 7], nv: 0.06, d: [1.6, 2.6],
+              beat: 0.52, rhythm: [[1, 1, 1, 1, 2], [0.5, 0.5, 1, 2], [1, 1, 2], [1, 0.5, 0.5, 2]], lo: 2, hi: 10,
+              prog: [[0, 4, 7, 11], [2, 6, 9, 14], [-3, 4, 9, 12], [-5, 2, 7, 11]], padType: 'triangle', padLP: 900, drips: false },
+    // III frozen sky: G major pentatonic, sparse high glass, long tails, very slow, open fifths
+    sky:    { root: 196, oct: 1, scale: [0, 2, 4, 7, 9], drone: [98, 98.3], dType: 'sine', dFT: 'lowpass', dLP: 600, dVol: 0.028,
+              air: 0.025, airF: 3200, windF: 900, wind: 0.9, timbres: ['glass', 'glass', 'sine'], gap: [6, 12], nv: 0.05, d: [2.5, 4],
+              beat: 1.1, rhythm: [[2, 2], [1, 3], [2, 1, 3]], lo: 2, hi: 8,
+              prog: [[0, 7, 14], [-3, 4, 9], [-5, 2, 7, 14], [0, 7, 16]], padType: 'sine', padLP: 1500, drips: false },
+    // IV city above the clouds: C major, golden bell arpeggios on a steady clockwork pulse, I – vi – IV – V
+    city:   { root: 130.81, oct: 1, scale: [0, 2, 4, 5, 7, 9, 11], drone: [65.41, 65.6], dType: 'triangle', dFT: 'lowpass', dLP: 300, dVol: 0.033,
+              air: 0.014, airF: 600, windF: 500, wind: 0.35, timbres: ['gold', 'gold', 'soft'], gap: [3.5, 6.5], nv: 0.055, d: [1.8, 3],
+              beat: 0.5, rhythm: [[1, 1, 1, 1], [1, 1, 2], [0.5, 0.5, 1, 1, 1], [1, 1, 1, 1, 2]], lo: 0, hi: 9, arp: true,
+              prog: [[0, 4, 7, 12], [-3, 4, 9, 12], [-7, 5, 9, 12], [-5, 2, 7, 11]], padType: 'triangle', padLP: 800, drips: false, ticks: true },
+    // V the source: E (maj7 colours), slow choir swells + bells, I – vi – IV – I
+    source: { root: 164.81, oct: 1, scale: [0, 2, 4, 7, 11], drone: [82.41, 82.9, 123.6], dType: 'sawtooth', dFT: 'bandpass', dLP: 700, dQ: 2, dVol: 0.022,
+              air: 0.018, airF: 2400, windF: 600, wind: 0.3, timbres: ['choir', 'bell', 'soft'], gap: [5, 9], nv: 0.06, d: [3, 5],
+              beat: 1, rhythm: [[2, 2, 4], [1, 1, 2, 4], [3, 1, 4]], lo: 1, hi: 8,
+              prog: [[0, 4, 7, 11], [-3, 4, 9, 12], [-7, 5, 9, 16], [0, 7, 11, 16]], padType: 'triangle', padLP: 900, drips: false }
   };
   const windTarget = L => L.c.wind * 0.04 + windX * 0.11;
 
@@ -347,7 +360,7 @@ const TBAudio = (function () {
       L.out.gain.setValueAtTime(0, t); L.out.gain.linearRampToValueAtTime(1, t + 2.5);
     } catch (e) { kill(N); return null; }
     L.nextNote = t + rr(1.5, 3); L.nextPad = t + rr(2, 6); L.nextDrip = t + rr(2, 5); L.nextGust = t + rr(5, 12); L.nextTick = t + rr(3, 8);
-    L.deg = c.scale.length + ((R() * 2) | 0);
+    L.deg = c.lo + ((R() * 3) | 0); L.ci = 0;
     return L;
   }
   function dropLayer(L) {
@@ -369,6 +382,8 @@ const TBAudio = (function () {
       case 'soft': // warm sine bell: fundamental + soft octave
         tone(V, { f, a: 0.008, d, peak: pk }); tone(V, { f: f * 2, a: 0.006, d: d * 0.35, peak: pk * 0.18 }); break;
       case 'bell': bell(V, f, 0, d, pk * 0.8, true); break;
+      case 'harp': // soft pluck: triangle with a quick bright onset + a quiet octave
+        tone(V, { type: 'triangle', f, a: 0.004, d: d * 0.7, peak: pk * 0.9, lp: 2600, lp2: 900, lpT: 0.4 }); tone(V, { f: f * 2, a: 0.004, d: d * 0.25, peak: pk * 0.15 }); break;
       case 'triangle': tone(V, { type: 'triangle', f, a: 0.05, d, peak: pk * 0.9, lp: br }); break;
       case 'shimmer':
         tone(V, { f, a: 0.15, d, peak: pk * 0.7 }); tone(V, { f, det: 9, a: 0.2, d, peak: pk * 0.45 }); break;
@@ -382,35 +397,39 @@ const TBAudio = (function () {
     }
     fin(V);
   }
-  // one short phrase: stepwise motion in the scale, often resolving to root/fifth; returns its length
+  // melody vs. the current pad chord: endings and strong beats land on chord tones (consonant, no random leaps)
+  function degSemi(c, d) { const n = c.scale.length; return c.scale[d % n] + 12 * Math.floor(d / n); }
+  function isCT(L, d) { const ch = L.c.prog[L.ci % L.c.prog.length], s = ((degSemi(L.c, d) % 12) + 12) % 12; for (let i = 0; i < ch.length; i++) if ((((ch[i] % 12) + 12) % 12) === s) return true; return false; }
+  function toCT(L, d) { if (isCT(L, d)) return d; for (const k of [1, -1, 2, -2]) { const x = d + k; if (x >= L.c.lo && x <= L.c.hi && isCT(L, x)) return x; } return d; }
+  // one short phrase: mostly stepwise, gentle arch contour, resolving to a chord tone; returns its length
   function melody(L, t) {
-    const c = L.c, n = c.scale.length, top = n * 2, fifth = Math.max(0, c.scale.indexOf(7));
-    const cnt = 2 + ((R() * (2 + inten * 2)) | 0);
-    const beat = rr(0.6, 0.85) * (1 - inten * 0.25);
-    let tt = t;
-    for (let i = 0; i < cnt; i++) {
-      const last = i === cnt - 1;
-      if (last && R() < 0.7) {
-        let best = L.deg, bd = 99;
-        [0, fifth, n, n + fifth].forEach(x => { const dd = Math.abs(x - L.deg) + R() * 0.5; if (x <= top && dd < bd) { bd = dd; best = x; } });
-        L.deg = best;
-      } else L.deg += pick([-1, -1, -1, 1, 1, -2, 2, 0]);
-      if (L.deg < 0) L.deg = 1; if (L.deg > top) L.deg = top - 1;
-      const d = rr(c.d[0], c.d[1]) * (last ? 1.3 : 1), pk = c.nv * rr(0.75, 1) * (1 + inten * 0.2);
-      mnote(L, degF(c, L.deg), tt, pick(c.timbres), pk, d);
-      tt += beat * pick([1, 1, 1.5, 2]);
+    const c = L.c, lo = c.lo, hi = c.hi, rh = pick(c.rhythm), beat = c.beat * (1 - inten * 0.2);
+    let tt = t, dir = L.deg > (lo + hi) / 2 ? -1 : 1;
+    if (c.arp && R() < 0.5) { // clockwork arpeggio up the current chord
+      const ch = c.prog[L.ci % c.prog.length], base = Math.pow(2, c.oct) * c.root;
+      for (let i = 0; i < Math.min(4, ch.length); i++) { mnote(L, base * Math.pow(2, (ch[i] + 12 * (ch[i] < 0 ? 1 : 0)) / 12), tt, c.timbres[0], c.nv * rr(0.7, 0.9), rr(c.d[0], c.d[1])); tt += beat; }
+      return tt - t;
+    }
+    for (let i = 0; i < rh.length; i++) {
+      const last = i === rh.length - 1;
+      if (i > 0 || R() < 0.7) { const st = R() < 0.82 ? dir : (R() < 0.5 ? 2 * dir : -dir); L.deg += st; if (R() < 0.25) dir = -dir; }
+      if (L.deg < lo) { L.deg = lo + 1; dir = 1; } if (L.deg > hi) { L.deg = hi - 1; dir = -1; }
+      if (last || i === 0 || rh[i] >= 2) L.deg = toCT(L, L.deg);
+      const d = rr(c.d[0], c.d[1]) * (last ? 1.4 : 1), pk = c.nv * rr(0.8, 1) * (last ? 0.9 : 1) * (1 + inten * 0.2);
+      mnote(L, degF(c, L.deg), tt, R() < 0.8 ? c.timbres[0] : pick(c.timbres), pk, d);
+      tt += beat * rh[i];
     }
     return tt - t;
   }
-  // low warm pad: one shared filter + envelope for all pad oscillators (cheap)
+  // low warm pad on the next chord of the biome's progression: one shared filter + envelope (cheap)
   function pad(L, t) {
     const c = L.c, V = voice({}, 0.5, 0, L, t); if (!V) return;
-    const shift = pick([0, 0, 0, c.scale[2], c.scale[c.scale.length - 1] - 12]);
+    L.ci = (L.ci + 1) % c.prog.length; const chord = c.prog[L.ci];
     const a = rr(3, 4.5), h = rr(1.5, 3), d = rr(3.5, 5), pk = 0.02 * (1 + inten * 0.4);
     const lp = filt('lowpass', c.padLP * (1 + inten * 0.5), 0.5), g = gain(0); lp.connect(g); g.connect(V.out);
     const end = env(g, V.t, a, h, d, pk);
-    c.pad.forEach((iv, i) => {
-      const o = osc(c.padType, c.root * Math.pow(2, (iv + shift) / 12)); o.detune.value = i % 2 ? 6 : -6;
+    chord.forEach((iv, i) => {
+      const o = osc(c.padType, c.root * Math.pow(2, iv / 12)); o.detune.value = i % 2 ? 6 : -6;
       o.connect(lp); o.start(V.t); o.stop(end + 0.05); V.nodes.push(o);
     });
     V.nodes.push(lp, g); V.end = Math.max(V.end, end + 0.05);
@@ -444,6 +463,121 @@ const TBAudio = (function () {
     });
   }
 
+  // ---------- hero voices: wordless reactions (formant synthesis, no samples) ----------
+  // One sawtooth glottal source + filtered breath noise -> 3 parallel band-pass formants (vowel a/o/u/i/e/y/m)
+  // -> syllable envelope -> voice bus (≈ -8 dB under the sfx peaks, inside the sfx bus so the sfx slider applies).
+  // Pitch glides + light vibrato, consonants are tiny noise bursts ('h' aspiration, 'k', 'p') or voiced on-glides ('m', 'w').
+  // ~18 nodes per utterance; at most one utterance per hero at a time.
+  const VOX_LVL = 0.4;
+  const VOWEL = { a: [800, 1220, 2500], o: [520, 880, 2400], u: [360, 740, 2300], i: [310, 2100, 2800], e: [470, 1800, 2550], y: [420, 1450, 2400], m: [270, 1000, 2150] };
+  const FQ = [5, 6, 8], FG = [1, 0.62, 0.22];
+  const HERO = {
+    // SOL: small, bright, quick; UMBRA: lower, breathy, softer onsets
+    sol:   { f0: 430, lo: 290, hi: 620, fs: 1.12, lp: 3600, att: 0.012, rel: 0.35, breath: 0.12, vib: [6.2, 14], rev: 0.06, pk: 0.2 },
+    umbra: { f0: 245, lo: 175, hi: 330, fs: 1.0, lp: 2100, att: 0.03, rel: 0.5, breath: 0.3, vib: [4.8, 10], rev: 0.08, pk: 0.2 }
+  };
+  // syllable: [consonant, vowelFrom, vowelTo, dur, pitchFrom, pitchTo, amp, gapAfter, pitchEnd]
+  //   (pitch values are ratios of the hero's f0; with pitchEnd the glide is From -> To (middle) -> End)
+  const VK = {
+    jump:   { sol: [[['h', 'u', 'a', 0.1, 1, 1.22, 1, 0]], [['k', 'u', 'u', 0.09, 1.15, 1.3, 0.95, 0]], [['h', 'e', 'i', 0.12, 1.05, 1.28, 0.9, 0]]],
+              umbra: [[['h', 'o', 'u', 0.13, 1, 1.12, 0.9, 0]], [['w', 'u', 'o', 0.14, 0.98, 1.1, 0.85, 0]]] },
+    land:   { sol: [[['', 'u', 'o', 0.11, 1, 0.84, 0.7, 0]], [['p', 'a', 'o', 0.1, 0.96, 0.82, 0.7, 0]]],
+              umbra: [[['', 'o', 'u', 0.14, 0.96, 0.82, 0.7, 0]], [['m', 'm', 'o', 0.15, 0.96, 0.86, 0.65, 0]]] },
+    hurt:   { sol: [[['', 'a', 'i', 0.17, 1.3, 1.0, 1, 0]], [['', 'o', 'i', 0.16, 1.26, 0.98, 1, 0]]],
+              umbra: [[['', 'o', 'u', 0.2, 1.18, 0.92, 0.95, 0]], [['', 'a', 'u', 0.19, 1.15, 0.9, 0.9, 0]]] },
+    death:  { sol: [[['', 'o', 'u', 0.5, 1.12, 0.94, 0.85, 0, 0.72]]], umbra: [[['', 'o', 'u', 0.55, 1.06, 0.92, 0.85, 0, 0.74]]] },
+    pulse:  { sol: [[['h', 'a', 'a', 0.15, 1.02, 1.22, 1, 0]], [['h', 'e', 'a', 0.14, 1.05, 1.24, 1, 0]]], umbra: [[['h', 'a', 'o', 0.16, 1, 1.12, 0.9, 0]]] },
+    shade:  { sol: [[['h', 'u', 'u', 0.24, 1, 1.05, 0.6, 0]]], umbra: [[['h', 'u', 'm', 0.36, 1, 0.94, 0.75, 0]], [['', 'm', 'm', 0.3, 1, 0.96, 0.7, 0]]] },
+    shard:  { sol: [[['', 'u', 'i', 0.22, 1, 1.42, 0.95, 0]], [['', 'a', 'a', 0.09, 1.1, 1.15, 0.85, 0.05], ['h', 'a', 'a', 0.13, 1.3, 1.38, 0.9, 0]]],
+              umbra: [[['', 'o', 'e', 0.24, 1, 1.22, 0.85, 0]], [['m', 'm', 'a', 0.25, 0.98, 1.2, 0.8, 0]]] },
+    joy:    { sol: [[['', 'a', 'a', 0.09, 1.1, 1.15, 0.85, 0.05], ['h', 'a', 'a', 0.13, 1.3, 1.38, 0.9, 0]], [['', 'u', 'i', 0.22, 1, 1.42, 0.95, 0]], [['h', 'e', 'i', 0.2, 1.1, 1.35, 0.9, 0, 1.25]]],
+              umbra: [[['m', 'm', 'a', 0.25, 0.98, 1.2, 0.8, 0]], [['', 'o', 'e', 0.24, 1, 1.22, 0.85, 0]]] },
+    hug:    { sol: [[['', 'm', 'm', 0.4, 1.0, 1.1, 0.75, 0, 0.98]]], umbra: [[['', 'm', 'm', 0.46, 0.98, 1.06, 0.7, 0, 0.94]]] },
+    worry:  { sol: [[['', 'o', 'i', 0.24, 1.1, 0.94, 0.7, 0]]],
+              umbra: [[['', 'o', 'u', 0.28, 1.04, 0.9, 0.65, 0]], [['', 'm', 'm', 0.14, 1.0, 0.98, 0.55, 0.06], ['', 'm', 'm', 0.18, 0.96, 0.88, 0.55, 0]]] },
+    swap:   { sol: [[['', 'a', 'a', 0.1, 1, 1.18, 0.7, 0]], [['m', 'm', 'e', 0.12, 1, 1.2, 0.65, 0]]], umbra: [[['', 'm', 'm', 0.13, 0.98, 1.1, 0.6, 0]], [['', 'o', 'o', 0.11, 1, 1.1, 0.6, 0]]] },
+    spring: { sol: [[['w', 'u', 'i', 0.24, 1, 1.5, 1, 0]]], umbra: [[['', 'o', 'u', 0.08, 1, 1.05, 0.8, 0.03], ['w', 'u', 'o', 0.2, 1.1, 1.3, 0.85, 0]]] },
+    effort: { sol: [[['h', 'y', 'y', 0.15, 0.92, 0.98, 0.9, 0]], [['', 'e', 'e', 0.08, 0.95, 1, 0.85, 0.04], ['h', 'a', 'a', 0.12, 1.05, 1.0, 0.95, 0]]],
+              umbra: [[['h', 'm', 'm', 0.18, 0.9, 0.94, 0.8, 0]], [['', 'y', 'o', 0.16, 0.92, 0.96, 0.8, 0]]] },
+    rescue: { sol: [[['h', 'o', 'o', 0.1, 1.05, 1.15, 0.95, 0.04], ['p', 'a', 'a', 0.14, 1.2, 1.1, 1, 0]]], umbra: [[['h', 'o', 'o', 0.12, 1, 1.08, 0.9, 0.05], ['', 'u', 'o', 0.16, 1.05, 0.98, 0.85, 0]]] },
+    cheer:  { sol: [[['', 'e', 'e', 0.1, 1.05, 1.1, 0.85, 0.05], ['h', 'e', 'i', 0.26, 1.26, 1.42, 1, 0, 1.32]]], umbra: [[['', 'o', 'o', 0.12, 1, 1.05, 0.8, 0.05], ['', 'u', 'a', 0.28, 1.16, 1.28, 0.9, 0, 1.18]]] },
+    yawn:   { sol: [[['h', 'a', 'o', 0.85, 1.15, 0.9, 0.7, 0, 0.72], ['', 'm', 'm', 0.22, 0.75, 0.7, 0.4, 0]]], umbra: [[['h', 'a', 'o', 0.92, 1.1, 0.88, 0.65, 0, 0.75], ['', 'm', 'm', 0.2, 0.78, 0.74, 0.4, 0]]] },
+    hum:    { sol: [[['', 'm', 'm', 0.24, 1, 1, 0.6, 0.03], ['', 'm', 'm', 0.24, 1.122, 1.122, 0.6, 0.03], ['', 'm', 'm', 0.36, 1.26, 1.0, 0.6, 0]]],
+              umbra: [[['', 'm', 'm', 0.28, 1, 1, 0.55, 0.03], ['', 'm', 'm', 0.28, 0.89, 0.89, 0.55, 0.03], ['', 'm', 'm', 0.44, 1, 0.94, 0.55, 0]]] },
+    gasp:   { sol: [[['h', 'a', 'a', 0.2, 1.3, 1.38, 1, 0]]], umbra: [[['h', 'a', 'o', 0.22, 1.18, 1.24, 0.9, 0]]] },
+    call:   { sol: [[['h', 'e', 'i', 0.26, 1.2, 1.3, 1, 0, 1.24]], [['', 'e', 'i', 0.13, 1.15, 1.2, 0.9, 0.07], ['h', 'e', 'i', 0.2, 1.15, 1.22, 0.9, 0]]],
+              umbra: [[['', 'u', 'u', 0.24, 1.12, 1.12, 0.8, 0.08], ['', 'u', 'u', 0.3, 0.94, 0.9, 0.8, 0]]] },
+    giggle: { sol: [[['h', 'i', 'i', 0.07, 1.36, 1.42, 0.8, 0.04], ['h', 'i', 'i', 0.07, 1.45, 1.44, 0.8, 0.04], ['h', 'i', 'i', 0.07, 1.4, 1.38, 0.75, 0.04], ['h', 'i', 'e', 0.09, 1.32, 1.22, 0.7, 0]]],
+              umbra: [[['h', 'e', 'e', 0.08, 1.15, 1.18, 0.65, 0.05], ['h', 'e', 'e', 0.08, 1.2, 1.18, 0.6, 0.05], ['h', 'u', 'u', 0.1, 1.12, 1.02, 0.55, 0]]] },
+    wow:    { sol: [[['w', 'u', 'a', 0.42, 1, 1.32, 0.9, 0, 1.1]]], umbra: [[['w', 'o', 'a', 0.45, 0.98, 1.2, 0.8, 0, 1.02]]] },
+    think:  { sol: [[['h', 'm', 'm', 0.38, 1, 0.95, 0.6, 0, 1.12]]], umbra: [[['', 'm', 'm', 0.42, 0.98, 0.92, 0.55, 0, 1.06]]] }
+  };
+  // per-kind tweaks: br = breath amount, vo = voiced amount, vib = vibrato depth multiplier
+  const VKX = { gasp: { br: 0.95, vo: 0.4 }, yawn: { br: 0.35, vib: 0.6 }, shade: { br: 0.5 }, effort: { br: 0.25 }, death: { vib: 1.5 }, hum: { vib: 1.3, br: 0.06 },
+    think: { br: 0.08 }, hug: { br: 0.08 }, giggle: { br: 0.2 }, worry: { vib: 1.4 } };
+  // level calibration (dB per variant) measured by offline rendering so every kind peaks near its target
+  const VCAL = {};
+  const VCRIT = { death: 1, hurt: 1, gasp: 1, cheer: 1 }, VGAP = 0.9;
+  const vst = { sol: { V: null, start: -9, end: -9, crit: false, kind: '', lastVar: {} }, umbra: { V: null, start: -9, end: -9, crit: false, kind: '', lastVar: {} } };
+  let voxBus = null, voxCount = 0;
+  function vkill(V, at) { // fast fade + stop (used to interrupt a hero by a critical reaction)
+    if (!V || V.dead) return; V.dead = true; const t = Math.max(at, T());
+    try { const p = V.out.gain; p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); p.linearRampToValueAtTime(0, t + 0.04); } catch (e) {}
+    V.srcs.forEach(s => { try { s.stop(t + 0.06); } catch (e) {} });
+    setTimeout(() => { kill(V.nodes); voxCount--; }, 200);
+  }
+  function speak(who, kind, o) {
+    const P = HERO[who], vs = VK[kind][who], X = VKX[kind] || {}, Hs = vst[who];
+    let k = (R() * vs.length) | 0; if (vs.length > 1 && k === Hs.lastVar[kind]) k = (k + 1) % vs.length;
+    if (o._v >= 0) k = o._v % vs.length; Hs.lastVar[kind] = k;
+    const cal = VCAL[who + '.' + kind], cg0 = Math.pow(10, ((cal && cal[k]) || 0) / 20);
+    const sy = vs[k];
+    // micro-variation: pitch, tempo, vocal-tract size
+    const f0 = P.f0 * (o.pitch > 0 ? clamp(+o.pitch, 0.75, 1.35) : 1) * rr(0.95, 1.05), ts = rr(0.92, 1.08), fsc = P.fs * rr(0.97, 1.03);
+    const fr = r => clamp(f0 * r, P.lo, P.hi), FF = (v, i) => VOWEL[v][i] * fsc;
+    const t0 = T() + 0.01, N = [], srcs = [];
+    const out = gain(clamp(o.vol == null ? 1 : (+o.vol || 0), 0, 1.2) * cg0); N.push(out); let last = out;
+    const pn = clamp(+o.pan || 0, -1, 1);
+    if (Math.abs(pn) > 0.04) { try { const p = panNode(pn * 0.7); if (p) { out.connect(p); last = p; N.push(p); } } catch (e) { last = out; } }
+    last.connect(voxBus);
+    const rs = gain(P.rev); last.connect(rs); rs.connect(sfxRev); N.push(rs);
+    const env = gain(0); env.connect(out); N.push(env);
+    const bank = [0, 1, 2].map(i => { const b = filt('bandpass', VOWEL[sy[0][1]][i] * fsc, FQ[i]), g = gain(FG[i]); b.connect(g); g.connect(env); N.push(b, g); return b; });
+    const src = osc('sawtooth', fr(sy[0][4])), lp = filt('lowpass', P.lp, 0.5), vg = gain(X.vo == null ? 1 : X.vo);
+    src.connect(lp); lp.connect(vg); bank.forEach(b => vg.connect(b)); N.push(src, lp, vg); srcs.push(src);
+    const ns = ctx.createBufferSource(); ns.buffer = noiseBuf; ns.loop = true;
+    const nh = filt('highpass', 600, 0.5), bg = gain((X.br == null ? P.breath : X.br) * 3.5);
+    ns.connect(nh); nh.connect(bg); bank.forEach(b => bg.connect(b)); N.push(ns, nh, bg); srcs.push(ns);
+    const cf = filt('bandpass', 2000, 1.4), cg = gain(0); ns.connect(cf); cf.connect(cg); cg.connect(out); N.push(cf, cg);
+    let t = t0;
+    const pk = P.pk;
+    for (let i = 0; i < sy.length; i++) {
+      const s = sy[i], c = s[0], v0 = s[1], v1 = s[2], d = s[3] * ts, a = s[6] * pk, gap = s[7] * ts;
+      let vt = t; // voiced onset
+      if (c === 'h' || c === 'k' || c === 'p') {
+        const bd = c === 'h' ? 0.045 : c === 'k' ? 0.016 : 0.012, bf = c === 'h' ? FF(v0, 1) : c === 'k' ? 2300 * fsc : 750, bp = (c === 'h' ? 0.5 : 0.8) * a;
+        cf.frequency.setValueAtTime(bf, t); cg.gain.setValueAtTime(0, t); cg.gain.linearRampToValueAtTime(bp, t + 0.004); cg.gain.linearRampToValueAtTime(0, t + bd);
+        vt = t + (c === 'h' ? bd * 0.7 : bd + 0.012);
+      }
+      const end = vt + d, att = Math.min(P.att, d * 0.3), rel = d * P.rel;
+      const pre = (c === 'm' || c === 'w') ? Math.min(0.055, d * 0.35) : 0, pv = c === 'w' ? 'u' : 'm';
+      bank.forEach((b, j) => { const f = b.frequency; f.setValueAtTime(FF(pre ? pv : v0, j), vt); if (pre) f.linearRampToValueAtTime(FF(v0, j), vt + pre); f.linearRampToValueAtTime(FF(v1, j), end); });
+      const F = src.frequency; F.setValueAtTime(fr(s[4]), vt);
+      if (s[8] != null) { F.exponentialRampToValueAtTime(fr(s[5]), vt + d * 0.5); F.exponentialRampToValueAtTime(fr(s[8]), end); } else F.exponentialRampToValueAtTime(fr(s[5]), end);
+      const e = env.gain; e.setValueAtTime(0, vt); e.linearRampToValueAtTime(a * (pre ? 0.6 : 1), vt + att);
+      if (pre) e.linearRampToValueAtTime(a, vt + pre);
+      e.linearRampToValueAtTime(a * 0.8, end - rel); e.linearRampToValueAtTime(0, end);
+      t = end + gap;
+    }
+    const stopAt = t + 0.05;
+    const vb = P.vib; lfo(vb[0] * rr(0.9, 1.1), vb[1] * (X.vib || 1), src.detune, N, t0, stopAt);
+    src.start(t0); src.stop(stopAt); ns.start(t0, R() * 1.5); ns.stop(stopAt);
+    voxCount++;
+    const V = { out, nodes: N, srcs, end: t, dead: false };
+    setTimeout(() => { if (!V.dead) { V.dead = true; kill(N); voxCount--; } }, Math.max(60, (stopAt - T() + 0.2) * 1000));
+    return V;
+  }
+
   // ---------- public API ----------
   return {
     init() {
@@ -468,6 +602,28 @@ const TBAudio = (function () {
     ext() { return ctx && !dead ? { ctx, bus: musBus, running: ctx.state === 'running', musicOn } : null; },
     setSynthMusic(on) { synthMusic = !!on; try { if (layer && layer.out) setP(layer.out.gain, synthMusic ? 1 : 0.28, 1.5); } catch (e) {} },
     getVolumes() { return { master: vol.master, music: vol.music, sfx: vol.sfx }; },
+    // hero voice: who 'sol'|'umbra', kind (see VK), opts {vol, pan, pitch}. Returns true if it speaks.
+    // One utterance per hero; non-critical kinds need >= 0.9 s since the hero's last one started and must not
+    // overlap it; death/hurt/gasp/cheer interrupt whatever that hero is saying.
+    voice(who, kind, opts) {
+      if (dead || (who !== 'sol' && who !== 'umbra') || typeof kind !== 'string' || !HAS.call(VK, kind)) return false;
+      if (!ctx) this.init();
+      if (!ctx || paused || !voxBus) return false;
+      if (ctx.state !== 'running') { kick(); return false; }
+      if (vol.master <= 0 || vol.sfx <= 0) return false;
+      const now = T(), Hs = vst[who], crit = !!VCRIT[kind], busy = Hs.V && !Hs.V.dead && now < Hs.end;
+      if (crit) {
+        if (busy && Hs.crit && (now - Hs.start < 0.35 || Hs.kind === kind)) return false; // no stacking of the same outcry
+      } else if (busy || now - Hs.start < VGAP || now < Hs.end + 0.25) return false;
+      if (voxCount >= 4) return false;
+      const r = guard(() => {
+        if (busy) vkill(Hs.V, now);
+        const V = speak(who, kind, opts && typeof opts === 'object' ? opts : {});
+        Hs.V = V; Hs.start = now; Hs.end = V.end; Hs.crit = crit; Hs.kind = kind; return true;
+      });
+      return !!r;
+    },
+    voiceKinds() { return Object.keys(VK); },
     play(name, opts) {
       if (dead || typeof name !== 'string' || !HAS.call(SFX, name)) return;
       if (!ctx) this.init();

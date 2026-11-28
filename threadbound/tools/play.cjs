@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   page.on('pageerror', (e) => errs.push('PAGEERROR: ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 5).join('\n')));
   await page.goto('file://' + process.cwd() + '/dist/index.html'); await page.waitForTimeout(1500);
-  await page.mouse.click(422, 177); // new game
+  await page.mouse.click(422, 148); // new game
   await page.waitForTimeout(1200); await page.screenshot({ path: '/tmp/tb_p1.png' });
   await page.waitForTimeout(4500); await page.screenshot({ path: '/tmp/tb_p2.png' });
   await page.keyboard.down('ArrowRight'); await page.waitForTimeout(2500); await page.screenshot({ path: '/tmp/tb_p3.png' });

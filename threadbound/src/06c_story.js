@@ -157,9 +157,9 @@ class Story {
     }
   }
   // ───────── memory vignettes ─────────
-  openMemory(id) {
+  openMemory(id, fromAlbum) {
     const m = STORY_DATA.memories[id]; if (!m) return;
-    this.ov = { kind: 'memory', id, m, t: 0 }; this.g.setState('story'); this.g.persist();
+    this.ov = { kind: 'memory', id, m, t: 0, fromAlbum: !!fromAlbum }; this.g.setState('story'); this.g.persist();
     try { TBAudio.play('relic'); TBAudio.setIntensity(0.1); } catch (e) {}
   }
   updateOverlay(dt, first) {
@@ -169,7 +169,7 @@ class Story {
     else if (o.kind === 'epilogue') { if (first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 1.2) { o.page++; o.t = 0; if (o.page >= o.pages.length) { if (o.key === 'true') this.g.unlock('trueend'); this.g.storyFlags.ending = o.key; this.g.persist(); this.ov = { kind: 'credits', t: 0 }; } } }
     else if (o.kind === 'credits') { if (o.t > 40 || (first && this.g.inpF && this.g.inpF.anyTapPressed && o.t > 3)) { this.ov = null; this.g.toMenu(); } }
   }
-  closeOverlay() { this.ov = null; this.g.setState('play'); this.g.fadeIn(2); try { TBAudio.setIntensity(0.3); } catch (e) {} }
+  closeOverlay() { const fa = this.ov && this.ov.fromAlbum; this.ov = null; if (fa) { this.g.setState('album'); return; } this.g.setState('play'); this.g.fadeIn(2); try { TBAudio.setIntensity(0.3); } catch (e) {} }
   onWin() { this.start((this.g.chapter || 1) === 1 ? 'win' : 'win' + this.g.chapter); }
   skipIntro() {
     const w = this.w, g = this.g; if (!this.seq || this.seq.id !== 'intro') return false;

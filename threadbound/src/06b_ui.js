@@ -46,6 +46,8 @@ Object.assign(Game.prototype, {
     if (s === 'ach') this.drawAch(h, W, H);
     if (s === 'help') this.drawHelp(h, W, H);
     if (s === 'chapters') this.drawChapters(h, W, H);
+    if (s === 'album') this.drawAlbum(h, W, H);
+    if (s === 'cosm') this.drawCosm(h, W, H);
     if (s === 'win2') this.drawWin2(h, W, H);
     if (s === 'story' && this.story) this.story.drawOverlay(h, W, H);
     if (this.story && s !== 'story') this.story.drawCards(h, W, H);
@@ -67,6 +69,7 @@ Object.assign(Game.prototype, {
       h.fillStyle = '#c7b6ff'; h.beginPath(); h.moveTo(26, 38 * u); h.lineTo(36, 20 * u); h.lineTo(46, 38 * u); h.closePath(); h.fill(); h.fillStyle = '#fff'; h.beginPath(); h.moveTo(33, 25 * u); h.lineTo(36, 20 * u); h.lineTo(39, 25 * u); h.closePath(); h.fill();
       const txt = m + 'm'; h.font = `800 ${24 * u}px ${UIF}`; h.textAlign = 'left'; h.textBaseline = 'middle';
       h.fillStyle = 'rgba(255,90,160,0.8)'; h.fillText(txt, 58 + 1.5, 30 * u + 1); h.fillStyle = 'rgba(80,220,255,0.8)'; h.fillText(txt, 58 - 1.5, 30 * u); h.fillStyle = '#fff'; h.fillText(txt, 58, 29 * u); h.restore();
+      { const lv = this.level, sr = lv.startRow || START_ROW, er = lv.exitRow || 10, pr = clamp((sr - row) / Math.max(1, sr - er), 0, 1); const bwp = 118 * u; rr(h, 14, 12 + 34 * u + 5, bwp, 5, 2.5); h.fillStyle = 'rgba(255,255,255,0.14)'; h.fill(); rr(h, 14, 12 + 34 * u + 5, Math.max(5, bwp * pr), 5, 2.5); h.fillStyle = pr > 0.85 ? '#ffe9a0' : '#b9a0ff'; h.fill(); }
       // link indicator
       const cx = W / 2, cy = 30 * u, sp = 46 * u; const act = w.active;
       const tens = w.tension;
@@ -157,12 +160,13 @@ Object.assign(Game.prototype, {
     const title = 'THREADBOUND'; const g = h.createLinearGradient(cx - 200 * u, 0, cx + 200 * u, 0); g.addColorStop(0, '#ffe9a0'); g.addColorStop(0.5, '#ffb45a'); g.addColorStop(1, '#b08aff');
     h.shadowColor = 'rgba(255,170,80,0.65)'; h.shadowBlur = 24 * u; h.fillStyle = g; h.fillText(title, cx, tY); h.shadowBlur = 0; h.restore();
     this.T('Нить между нами', cx, tY + 40 * u, 17 * u, '#e8d8ff', 'center', 500);
-    const bw = 250 * u, bh = 38 * u, gap = 8 * u; let y = H * 0.37; const x = cx - bw / 2; let n = 0;
-    if (this.hasSave) { this.btn('Продолжить', x, y, bw, bh, () => this.beginContinue(), { size: 20 * u }); y += bh + gap; n++; }
-    this.btn('Новая игра', x, y, bw, bh, () => this.beginNew(), { size: 20 * u }); y += bh + gap;
-    this.btn('Настройки', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('settings'); }, { size: 20 * u }); y += bh + gap;
-    this.btn('Главы', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('chapters'); }, { size: 20 * u }); y += bh + gap;
-    this.btn('Достижения', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('ach'); }, { size: 20 * u });
+    const bw = 250 * u, bh = 34 * u, gap = 6 * u; let y = H * 0.335; const x = cx - bw / 2;
+    if (this.hasSave) { this.btn('Продолжить', x, y, bw, bh, () => this.beginContinue(), { size: 19 * u, stroke: '#ffe9a0' }); y += bh + gap; }
+    this.btn('Новая игра', x, y, bw, bh, () => this.beginNew(), { size: 19 * u }); y += bh + gap;
+    this.btn('Главы', x, y, bw, bh, () => { this.returnTo = 'menu'; this.setState('chapters'); }, { size: 19 * u }); y += bh + gap;
+    const hw = (bw - gap) / 2, sm = { size: 15 * u, fill: 'rgba(24,12,40,0.62)' };
+    this.btn('Альбом', x, y, hw, bh, () => { this.returnTo = 'menu'; this.setState('album'); }, sm); this.btn('Наряды', x + hw + gap, y, hw, bh, () => { this.returnTo = 'menu'; this.setState('cosm'); }, sm); y += bh + gap;
+    this.btn('Достижения', x, y, hw, bh, () => { this.returnTo = 'menu'; this.setState('ach'); }, sm); this.btn('Настройки', x + hw + gap, y, hw, bh, () => { this.returnTo = 'menu'; this.setState('settings'); }, sm);
     this.T('Глава I · Забытая шахта', cx, H - 18, 12, 'rgba(232,216,255,0.6)', 'center', 500);
     this.btn('Как играть', W - 150 - ((this.safe && this.safe.r) || 0) - 16, H - 52, 150, 36, () => { this.returnTo = 'menu'; this.setState('help'); }, { size: 15, fill: 'rgba(24,12,40,0.55)' });
     if (this.fade > 0.99 && !this._menuInit) this._menuInit = true;
@@ -189,6 +193,7 @@ Object.assign(Game.prototype, {
     this.slider('Общая громкость', lx, y, colW, S.master, 0, 1, (v) => { S.master = v; this.applyVolumes(); }); y += 50 * u;
     this.slider('Музыка', lx, y, colW, S.music, 0, 1, (v) => { S.music = v; this.applyVolumes(); }); y += 48 * u;
     this.slider('Эффекты', lx, y, colW, S.sfx, 0, 1, (v) => { S.sfx = v; this.applyVolumes(); }); y += 40 * u;
+    this.toggle('Динамические тени', lx, y, colW, S.shadows !== false, (v) => { S.shadows = v; this.saveSettings(); }); y += 36 * u;
     this.toggle('Показывать FPS', lx, y, colW, S.fps, (v) => { S.fps = v; this.saveSettings(); });
     y = py + 96 * u; this.T('УПРАВЛЕНИЕ', rx, py + 54 * u, 13, '#9f8ad8', 'left', 800);
     const cs = TBInput.settings;
@@ -211,6 +216,41 @@ Object.assign(Game.prototype, {
     this.btn('Назад', W / 2 + 10, py + ph - 48, 150, 38, () => this.setState(this.returnTo || 'menu'), { size: 17 });
     if (this.story) this.btn('Финал (предпросмотр)', W / 2 - 200, py + ph - 48, 200, 38, () => this.story.openEndingChoice(true), { size: 14, fill: 'rgba(24,12,40,0.5)' });
   },
+  drawAlbum(h, W, H) {
+    const u = clamp(H / 390, 0.75, 1.2); h.fillStyle = 'rgba(6,2,12,0.86)'; h.fillRect(0, 0, W, H);
+    const pw = Math.min(W - 24, 700), ph = H - 20, px = (W - pw) / 2, py = 10; this.panel(px, py, pw, ph, 'Альбом воспоминаний');
+    const found = (this.storyFlags && this.storyFlags.mem) || {}; const ids = Object.keys(STORY_DATA.memories); this.T(`${Object.keys(found).length} / ${ids.length}`, px + pw - 24, py + 26, 14 * u, '#d9c8ff', 'right', 700);
+    if (!this.albumCache) this.albumCache = {}; if (!this._albumCv) { this._albumCv = mkCanvas(192, 108); this._albumCx = this._albumCv.getContext('2d'); }
+    const cols = 5, gw = pw - 40, cw = gw / cols, tw = Math.min(cw - 12, 104), th = tw * 9 / 16; const top = py + 50;
+    for (let c = 0; c < 5; c++) { this.T(['I', 'II', 'III', 'IV', 'V'][c], px + 20 + c * cw + cw / 2, top - 4, 13 * u, '#9f8ad8', 'center', 800);
+      for (let r = 0; r < 3; r++) { const id = 'm' + (c * 3 + r + 1), m = STORY_DATA.memories[id]; const x = px + 20 + c * cw + (cw - tw) / 2, y = top + 8 + r * (th + 24 * u); const got = !!found[id];
+        h.save(); rr(h, x, y, tw, th, 8); h.clip();
+        if (got && m) { let cv = this.albumCache[id]; if (!cv) { this._albumCx.clearRect(0, 0, 192, 108); try { this.story.scene2(this._albumCx, m.scene, 4); } catch (e) {} cv = this.albumCache[id] = mkCanvas(192, 108); cv.getContext('2d').drawImage(this._albumCv, 0, 0); } h.imageSmoothingEnabled = false; h.drawImage(cv, x, y, tw, th); }
+        else { h.fillStyle = 'rgba(255,255,255,0.06)'; h.fillRect(x, y, tw, th); this.T('?', x + tw / 2, y + th / 2 + 1, 18 * u, 'rgba(255,255,255,0.25)', 'center', 800); }
+        h.restore(); rr(h, x, y, tw, th, 8); h.lineWidth = 2; h.strokeStyle = got ? 'rgba(255,214,150,0.6)' : 'rgba(255,255,255,0.12)'; h.stroke();
+        if (got) { TBInput.hitUI.push({ x, y, w: tw, h: th, onTap: () => { TBAudio.play('ui_ok'); this.story.openMemory(id, true); } }); this.T(m.title, x + tw / 2, y + th + 8 * u, 10 * u, '#e8d8ff', 'center', 600); } } }
+    this.btn('Назад', W / 2 - 70, py + ph - 42, 140, 34, () => this.setState(this.returnTo || 'menu'), { size: 16 });
+  },
+  drawCosm(h, W, H) {
+    const u = clamp(H / 390, 0.75, 1.2); h.fillStyle = 'rgba(6,2,12,0.86)'; h.fillRect(0, 0, W, H); const tot = this.totalShards(); const C = this.settings.cosm;
+    const pw = Math.min(W - 24, 700), ph = H - 20, px = (W - pw) / 2, py = 10; this.panel(px, py, pw, ph, 'Наряды и следы'); this.T(`Осколков света: ${tot}`, px + pw - 24, py + 26, 14 * u, '#ffd98a', 'right', 800);
+    // live preview of both heroes
+    if (!this._pvCv) { this._pvCv = mkCanvas(64, 28); this._pvCx = this._pvCv.getContext('2d'); }
+    const pc = this._pvCx; pc.clearRect(0, 0, 64, 28); const base = { sx: 1, sy: 1, foot: [0, 0, 0, 0], eyes: 'open', bob: 0, armL: -1, armR: -1, mouth: 'smile', vx: 0 };
+    drawCreature(pc, 'sol', 20, 26, 1, Object.assign({}, base, { scarf: this.scarfFor('sol', this.t) }), this.t); drawCreature(pc, 'umbra', 44, 26, -1, Object.assign({}, base, { scarf: this.scarfFor('umbra', this.t) }), this.t + 0.6);
+    h.imageSmoothingEnabled = false; h.drawImage(this._pvCv, px + pw / 2 - 64 * 1.6, py + 34, 64 * 3.2, 28 * 3.2);
+    const rows = [['Соль', 'sol', SCARVES], ['Умбра', 'umbra', SCARVES], ['Следы', 'trail', TRAILS]]; let y = py + 34 + 28 * 3.2 + 14 * u; const sw = Math.min(40 * u, (pw - 170) / 8);
+    rows.forEach(([label, key, list]) => { this.T(label, px + 26, y + sw / 2, 15 * u, '#e8d8ff', 'left', 700); let xx = px + 110;
+      list.forEach((it, i) => { if (key !== 'trail' && it.only && it.only !== key) return; const ok = it.need <= tot, sel = C[key] === i; const cx = xx + sw / 2, cy = y + sw / 2;
+        h.beginPath(); h.arc(cx, cy, sw / 2 - 2, 0, 6.283); if (key === 'trail') { h.fillStyle = it.col ? it.col[0] : 'rgba(255,255,255,0.15)'; } else { const col = it.c ? it.c[0] : `hsl(${(this.t * 140) % 360},90%,64%)`; h.fillStyle = col; } h.globalAlpha = ok ? 1 : 0.28; h.fill(); h.globalAlpha = 1;
+        h.lineWidth = sel ? 3.5 : 1.5; h.strokeStyle = sel ? '#fff' : 'rgba(255,255,255,0.35)'; h.stroke(); if (!ok) this.T(String(it.need), cx, cy + 1, 12 * u, '#fff', 'center', 800);
+        if (key === 'trail' && i === 0) this.T('✕', cx, cy + 1, 14 * u, '#fff', 'center', 700);
+        TBInput.hitUI.push({ x: xx, y, w: sw, h: sw, onTap: () => { if (ok) { C[key] = i; this.saveSettings(); TBAudio.play('ui_ok'); } else TBAudio.play('ui', { pitch: 0.7 }); } }); xx += sw + 8; });
+      y += sw + 12 * u; });
+    this.T('Цифра на замке — нужно столько осколков', px + 26, py + ph - 24, 12 * u, 'rgba(232,216,255,0.6)', 'left', 500);
+    this.btn('Назад', W - 24 - 140 - (W - pw) / 2, py + ph - 42, 140, 34, () => this.setState(this.returnTo || 'menu'), { size: 16 });
+  },
+  starsRow(h, cx, cy, n, size) { for (let i = 0; i < 3; i++) { const x = cx + (i - 1) * size * 1.35, on = i < n; h.fillStyle = on ? '#ffd23f' : 'rgba(255,255,255,0.16)'; h.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? size * 0.42 : size * 0.95, a = -Math.PI / 2 + k * Math.PI / 5; h.lineTo(x + Math.cos(a) * r, cy + Math.sin(a) * r); } h.closePath(); h.fill(); if (on) { h.lineWidth = 1.5; h.strokeStyle = '#fff3b8'; h.stroke(); } } },
   chapterUnlocked(n) { if (n === 1) return true; const d = this.chaptersDone || {}; return !!d[n - 1] || (this.saved && (this.saved.chapter || 1) >= n); },
   drawChapters(h, W, H) {
     const u = clamp(H / 390, 0.75, 1.2); h.fillStyle = 'rgba(6,2,12,0.82)'; h.fillRect(0, 0, W, H);
@@ -223,6 +263,7 @@ Object.assign(Game.prototype, {
       h.beginPath(); h.arc(px + 44, y + rh / 2, 14 * u, 0, 6.283); h.fillStyle = done ? '#ffd23f' : open ? 'rgba(255,214,150,0.5)' : 'rgba(255,255,255,0.14)'; h.fill();
       this.T(['I', 'II', 'III', 'IV', 'V'][i], px + 44, y + rh / 2 + 1, 13 * u, done ? '#3a2447' : '#fff', 'center', 800);
       this.T(c.name || '', px + 72, y + rh * 0.36, 16 * u, open ? '#fff2d0' : '#8a7aa8', 'left', 700); this.T(open ? (done ? `Осколки ${done.shards}/${done.shardsMax} · Воспоминания ${done.relics}/3 · Падения ${done.deaths}` : (c.sub || '')) : (LEVELS[i] ? 'Откроется после предыдущей главы' : 'Скоро'), px + 72, y + rh * 0.74, 12 * u, open ? '#c8b8ff' : '#6a5a88', 'left', 500);
+      if (done) this.starsRow(h, px + pw - 170, y + rh / 2, this.chapterStars(n), 7 * u);
       if (open) this.btn(done ? 'Заново' : 'Играть', px + pw - 18 - 110, y + rh * 0.16, 100, rh * 0.68, () => this.startChapter(n), { size: 14 * u }); });
     this.btn('Назад', W / 2 - 70, py + ph - 42, 140, 34, () => this.setState(this.returnTo || 'menu'), { size: 16 });
   },
@@ -253,6 +294,7 @@ Object.assign(Game.prototype, {
     const mm = Math.floor((s.time || 0) / 60), ss = Math.floor((s.time || 0) % 60);
     const rows = [['Осколки света', `${s.shards}/${s.shardsMax}`], ['Воспоминания', `${s.relics}/${s.relicsMax}`], ['Падения', `${s.deaths}`], ['Время', `${mm}:${String(ss).padStart(2, '0')}`]];
     rows.forEach((r, i) => { const y = py + 108 * u + i * 30 * u; this.T(r[0], px + 50, y, 16 * u, '#e8d8ff', 'left', 500); this.T(r[1], px + pw - 50, y, 18 * u, '#ffd98a', 'right', 800); });
+    this.starsRow(h, W / 2, py + 88 * u, this.chapterStars(s.chapter || 1), 11 * u);
     const nx = LEVELS[(s.chapter || 1)] ? (STORY_DATA.chapters[(s.chapter || 1)] || {}).name : null;
     if (nx) this.T('Дальше: ' + nx, W / 2, py + ph - 88 * u, 14 * u, '#c8b8ff', 'center', 500); else this.T('Остался последний выбор', W / 2, py + ph - 88 * u, 14 * u, '#c8b8ff', 'center', 500);
     this.btn(nx ? 'Дальше' : 'Финал', px + 30, py + ph - 56 * u, (pw - 70) / 2, 40 * u, () => (nx ? this.nextChapter() : this.finishGame()), { size: 17, stroke: '#ffe9a0' });

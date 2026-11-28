@@ -7,7 +7,7 @@ const { chromium } = require('playwright'); const serve = require('./serve.cjs')
   await page.goto('http://localhost:8765/'); await wait(1200); await page.touchscreen.tap(422, 100); await wait(3500);
   ok('menu: recorded menu theme plays', await ev(() => TBMusic.playing('menu')));
   ok('synth music muted when recorded plays', await ev(() => !!TBAudio.ext()));
-  await page.touchscreen.tap(422, 177); await wait(3500); await ev(() => { window.__game.story.skipIntro(); });
+  await page.touchscreen.tap(422, 148); await wait(3500); await ev(() => { window.__game.story.skipIntro(); });
   await wait(3000); ok('gameplay: cave theme plays, menu theme fading out', await ev(() => TBMusic.playing('cave') && !TBMusic.playing('menu')));
   await ev(() => { window.__game.story.openMemory('m1'); }); await wait(2500);
   ok('memory scene: memory theme', await ev(() => TBMusic.playing('memory') && !TBMusic.playing('cave')));

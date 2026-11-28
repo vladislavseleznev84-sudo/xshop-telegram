@@ -10,7 +10,7 @@ const { chromium } = require('playwright'); const serve = require('./serve.cjs')
   let fails = 0; const ok = (n, c, i) => { log((c ? 'PASS ' : 'FAIL ') + n + (i ? '  ' + i : '')); if (!c) fails++; };
   await page.goto('http://localhost:8768/'); await wait(1200);
   ok('menu shown', (await ev(() => window.__game.state)) === 'menu');
-  await page.touchscreen.tap(422, 177); await wait(2600);
+  await page.touchscreen.tap(422, 148); await wait(2600);
   ok('new game → play', (await ev(() => window.__game.state)) === 'play');
   await page.touchscreen.tap(780, 330); await wait(400); // tap jump → skip intro
   const sk = await ev(() => { const g = window.__game; return { lock: g.lock, asleep: g.world.sol.asleep, seq: g.story.seq && g.story.seq.id }; });
@@ -53,7 +53,7 @@ const { chromium } = require('playwright'); const serve = require('./serve.cjs')
   // continue from save
   await page.reload(); await wait(1200);
   ok('continue button present after reload', await ev(() => window.__game.hasSave));
-  await page.touchscreen.tap(422, 177); await wait(2500);
+  await page.touchscreen.tap(422, 148); await wait(2500);
   const c = await ev(() => { const g = window.__game; return { st: g.state, cp: g.world.cpPos.id }; });
   const saved = await ev(() => JSON.parse(localStorage.getItem('threadbound_save_v1')).save.cp);
   ok('continue resumes at saved checkpoint', c.st === 'play' && c.cp === saved, JSON.stringify(c) + ' saved=' + saved);

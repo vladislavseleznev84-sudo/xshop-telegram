@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
   page.on('pageerror', (e) => errs.push('PAGEERROR: ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 5).join('\n')));
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   await page.goto('file://' + process.cwd() + '/dist/index.html'); await page.waitForTimeout(1500);
-  await page.touchscreen.tap(422, 177); await page.waitForTimeout(9000);
+  await page.touchscreen.tap(422, 148); await page.waitForTimeout(9000);
   await page.screenshot({ path: '/tmp/tb_t1.png' });
   // open pause via top-right button, then settings
   await page.touchscreen.tap(800, 40); await page.waitForTimeout(500); await page.screenshot({ path: '/tmp/tb_t2.png' });

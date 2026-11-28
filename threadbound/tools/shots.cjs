@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
   page.on('pageerror', (e) => errs.push(e.message));
   const ev = (f, a) => page.evaluate(f, a); const wait = (ms) => page.waitForTimeout(ms); const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
   await page.goto('file://' + process.cwd() + '/dist/index.html'); await wait(1800); await shot('01_menu');
-  await page.touchscreen.tap(422, 177); await wait(7400); await shot('02_intro');
+  await page.touchscreen.tap(422, 148); await wait(7400); await shot('02_intro');
   const place = (sx, sy, ux, uy, extra) => ev(([sx, sy, ux, uy, extra]) => { const g = window.__game, w = g.world; g.story.pending = []; g.story.seq = null; g.story.hug = null; w.script = null; g.lock = 0; w.sol.asleep = w.umbra.asleep = 0; g.subs = []; g.story.cards = []; g.toasts = [];
     w.sol.x = sx * 16; w.sol.y = sy * 16 - 11; w.umbra.x = ux * 16; w.umbra.y = uy * 16 - 11; w.sol.vx = w.sol.vy = w.umbra.vx = w.umbra.vy = 0; if (extra) (new Function('g', 'w', extra))(g, w); g.snapCam(); g.rope.ready = false; }, [sx, sy, ux, uy, extra]);
   // hoist: Sol on the ledge reels Umbra up
