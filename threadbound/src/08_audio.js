@@ -516,7 +516,7 @@ const TBAudio = (function () {
   const VKX = { gasp: { br: 0.95, vo: 0.4 }, yawn: { br: 0.35, vib: 0.6 }, shade: { br: 0.5 }, effort: { br: 0.25 }, death: { vib: 1.5 }, hum: { vib: 1.3, br: 0.06 },
     think: { br: 0.08 }, hug: { br: 0.08 }, giggle: { br: 0.2 }, worry: { vib: 1.4 } };
   // level calibration (dB per variant) measured by offline rendering so every kind peaks near its target
-  const VCAL = {};
+  const VCAL = {'sol.jump': [0.9,8.3,1.5], 'umbra.jump': [4.4,7.4], 'sol.land': [4.3,3.7], 'umbra.land': [4.6,6.4], 'sol.hurt': [4.4,2.5], 'umbra.hurt': [6.6,5.3], 'sol.death': [3.2], 'umbra.death': [2.6], 'sol.pulse': [1.8,4.6], 'umbra.pulse': [2.2], 'sol.shade': [0], 'umbra.shade': [1.5,0.7], 'sol.shard': [6.1,3.9], 'umbra.shard': [3.6,3.9], 'sol.joy': [3.6,6.6,1.5], 'umbra.joy': [3.7,3.6], 'sol.hug': [0.1], 'umbra.hug': [1], 'sol.worry': [1.5], 'umbra.worry': [3.8,4], 'sol.swap': [4.5,4.2], 'umbra.swap': [4.6,6.5], 'sol.spring': [3.9], 'umbra.spring': [2.7], 'sol.effort': [1.9,-2.1], 'umbra.effort': [5.2,5.5], 'sol.rescue': [1.1], 'umbra.rescue': [2.3], 'sol.cheer': [0.2], 'umbra.cheer': [3.2], 'sol.yawn': [-1.7], 'umbra.yawn': [-1.2], 'sol.hum': [2], 'umbra.hum': [1.6], 'sol.gasp': [-2.6], 'umbra.gasp': [-1.6], 'sol.call': [0.6,-1.9], 'umbra.call': [3.4], 'sol.giggle': [3.6], 'umbra.giggle': [5.2], 'sol.wow': [-1.7], 'umbra.wow': [1.3], 'sol.think': [2.1], 'umbra.think': [6]};
   const VCRIT = { death: 1, hurt: 1, gasp: 1, cheer: 1 }, VGAP = 0.9;
   const vst = { sol: { V: null, start: -9, end: -9, crit: false, kind: '', lastVar: {} }, umbra: { V: null, start: -9, end: -9, crit: false, kind: '', lastVar: {} } };
   let voxBus = null, voxCount = 0;
@@ -534,7 +534,7 @@ const TBAudio = (function () {
     const sy = vs[k];
     // micro-variation: pitch, tempo, vocal-tract size
     const f0 = P.f0 * (o.pitch > 0 ? clamp(+o.pitch, 0.75, 1.35) : 1) * rr(0.95, 1.05), ts = rr(0.92, 1.08), fsc = P.fs * rr(0.97, 1.03);
-    const fr = r => clamp(f0 * r, P.lo, P.hi), FF = (v, i) => VOWEL[v][i] * fsc;
+    const fr = r => clamp(f0 * r, P.lo, P.hi), FF = (v, i) => (v === 'm' && i === 0 ? Math.max(VOWEL.m[0] * fsc, f0 * 1.05) : VOWEL[v][i] * fsc); // nasal F1 rides on f0 (warm hum, not buzz)
     const t0 = T() + 0.01, N = [], srcs = [];
     const out = gain(clamp(o.vol == null ? 1 : (+o.vol || 0), 0, 1.2) * cg0); N.push(out); let last = out;
     const pn = clamp(+o.pan || 0, -1, 1);
@@ -542,7 +542,7 @@ const TBAudio = (function () {
     last.connect(voxBus);
     const rs = gain(P.rev); last.connect(rs); rs.connect(sfxRev); N.push(rs);
     const env = gain(0); env.connect(out); N.push(env);
-    const bank = [0, 1, 2].map(i => { const b = filt('bandpass', VOWEL[sy[0][1]][i] * fsc, FQ[i]), g = gain(FG[i]); b.connect(g); g.connect(env); N.push(b, g); return b; });
+    const bank = [0, 1, 2].map(i => { const b = filt('bandpass', FF(sy[0][1], i), FQ[i]), g = gain(FG[i]); b.connect(g); g.connect(env); N.push(b, g); return b; });
     const src = osc('sawtooth', fr(sy[0][4])), lp = filt('lowpass', P.lp, 0.5), vg = gain(X.vo == null ? 1 : X.vo);
     src.connect(lp); lp.connect(vg); bank.forEach(b => vg.connect(b)); N.push(src, lp, vg); srcs.push(src);
     const ns = ctx.createBufferSource(); ns.buffer = noiseBuf; ns.loop = true;

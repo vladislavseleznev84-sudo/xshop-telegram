@@ -72,7 +72,8 @@ const load = win => new Function('window', 'setInterval', 'clearInterval', 'setT
 
 const NAMES = ['step', 'jump_sol', 'jump_umbra', 'land', 'pulse', 'shade', 'lever', 'plate', 'door', 'lantern', 'shard', 'relic',
   'checkpoint', 'death', 'respawn', 'swap', 'ui', 'ui_ok', 'drip', 'crumble', 'lift', 'wake', 'win', 'rope_snap_soft'];
-const API = ['init', 'setVolumes', 'getVolumes', 'play', 'setTension', 'setBiome', 'setIntensity', 'setWind', 'stopMusic', 'resumeMusic', 'suspend', 'resume'];
+const pick2 = i => ['jump', 'land', 'swap', 'joy', 'spring'][i % 5];
+const API = ['voice', 'voiceKinds','init', 'setVolumes', 'getVolumes', 'play', 'setTension', 'setBiome', 'setIntensity', 'setWind', 'stopMusic', 'resumeMusic', 'suspend', 'resume'];
 
 for (const mode of ['normal', 'strict']) {
 src = mode === 'strict' ? strictSrc : raw;
@@ -130,7 +131,8 @@ try {
   const run = sec => { for (let s = 0; s < sec * 4; s++) { lastCtx.currentTime += 0.25; intervalFn && intervalFn(); if (s % 8 === 0) flush(); } flush(); };
   ok(typeof intervalFn === 'function', 'scheduler installed');
   ['cave', 'forest', 'sky', 'city', 'source', 'cave', 'bogus'].forEach(b => {
-    A.setBiome(b); A.setIntensity(Math.random()); A.setWind(Math.random()); run(60);
+    A.setBiome(b); A.setIntensity(Math.random()); A.setWind(Math.random()); run(5); const n0 = nodes; run(120);
+    const rate = (nodes - n0) / 120; ok(rate <= 12, b + ' music nodes/s ' + rate.toFixed(2)); if (mode === 'normal') console.log(b + ' music nodes/s:', rate.toFixed(2));
   });
   A.setIntensity(1); run(60); A.setIntensity(0);
   A.stopMusic(); run(10); A.resumeMusic(); run(10);
@@ -140,6 +142,47 @@ try {
   A.init(); ok(lastCtx.state === 'running', 'init resumes from interrupted');
   lastCtx.state = 'interrupted'; A.resume(); ok(lastCtx.state === 'running', 'resume() calls ctx.resume');
   console.log('nodes created:', nodes);
+
+  // 2b) hero voices: every who x kind, rate limit, interrupts, volume 0
+  {
+    const KINDS = ['jump', 'land', 'hurt', 'death', 'pulse', 'shade', 'shard', 'joy', 'hug', 'worry', 'swap', 'spring', 'effort', 'rescue', 'cheer', 'yawn', 'hum', 'gasp', 'call', 'giggle', 'wow', 'think'];
+    const V0 = load({}); ok(V0.voice('sol', 'jump') === false, 'voice without WebAudio is a no-op');
+    const V = load({ AudioContext: FakeCtx }); ok(typeof V.voice === 'function', 'voice() api'); V.init();
+    const vk = V.voiceKinds(); KINDS.forEach(k => ok(vk.includes(k), 'voice kind exists: ' + k));
+    for (const w of ['sol', 'umbra']) for (const k of KINDS) {
+      lastCtx.currentTime += 2; const s0 = starts, n0 = nodes; const r = V.voice(w, k, { vol: 0.8, pan: w === 'sol' ? -0.5 : 0.5, pitch: 1.1 });
+      ok(r === true && starts > s0, 'voice ' + w + ' ' + k + ' plays'); ok(nodes - n0 <= 40, 'voice ' + w + ' ' + k + ' is light: ' + (nodes - n0) + ' nodes'); flush();
+    }
+    lastCtx.currentTime += 2;
+    ok(V.voice('bob', 'jump') === false && V.voice('sol', 'nope') === false && V.voice('sol', 'toString') === false && V.voice('umbra', '__proto__') === false && V.voice() === false, 'bad who/kind ignored');
+    ok(V.voice('sol', 'jump', { vol: 9, pan: 7, pitch: -2 }) === true, 'out-of-range opts are clamped'); lastCtx.currentTime += 2; ok(V.voice('umbra', 'hum', 'x') === true, 'non-object opts ok'); flush();
+    // rate limit: one utterance per hero, >= 0.9 s apart (non-critical)
+    lastCtx.currentTime += 3; ok(V.voice('sol', 'jump') === true, 'rate limit: first voice');
+    lastCtx.currentTime += 0.3; ok(V.voice('sol', 'joy') === false, 'rate limit: 0.3 s later blocked');
+    ok(V.voice('umbra', 'joy') === true, 'rate limit: the other hero is independent');
+    lastCtx.currentTime += 0.4; ok(V.voice('sol', 'wow') === false, 'rate limit: 0.7 s later still blocked');
+    lastCtx.currentTime += 0.3; ok(V.voice('sol', 'wow') === true, 'rate limit: 1.0 s later allowed');
+    flush(); lastCtx.currentTime += 3;
+    { let n = 0; for (let i = 0; i < 100; i++) { lastCtx.currentTime += 0.05; if (V.voice('sol', pick2(i))) n++; if (i % 10 === 0) flush(); } ok(n >= 3 && n <= 6, 'spam 100 calls / 5 s -> ' + n + ' voices'); }
+    // critical reactions interrupt; the same outcry does not stack
+    flush(); lastCtx.currentTime += 3; ok(V.voice('sol', 'yawn') === true, 'yawn');
+    lastCtx.currentTime += 0.2; ok(V.voice('sol', 'joy') === false, 'busy hero ignores non-critical');
+    ok(V.voice('sol', 'hurt') === true, 'hurt interrupts yawn'); ok(V.voice('sol', 'hurt') === false, 'same outcry not stacked');
+    lastCtx.currentTime += 0.4; ok(V.voice('sol', 'death') === true, 'death interrupts hurt'); ok(V.voice('umbra', 'gasp') === true, 'partner gasps');
+    lastCtx.currentTime += 0.1; ok(V.voice('sol', 'land') === false, 'nothing right after a death cry'); flush();
+    // volume: sfx 0 or master 0 -> silent (no sources started)
+    lastCtx.currentTime += 3; V.setVolumes({ sfx: 0 }); { const s0 = starts; ok(V.voice('sol', 'cheer') === false && V.voice('umbra', 'hurt') === false && starts === s0, 'sfx volume 0 -> voices silent'); }
+    V.setVolumes({ sfx: 0.8, master: 0 }); { const s0 = starts; lastCtx.currentTime += 3; ok(V.voice('sol', 'cheer') === false && starts === s0, 'master volume 0 -> voices silent'); }
+    V.setVolumes({ master: 0.8 }); lastCtx.currentTime += 3; ok(V.voice('sol', 'cheer') === true, 'voices back after volume restored');
+    // the voice bus sits inside the sfx bus, ~-8 dB
+    const mg = lastCtx.gains.find(g => g.outs.includes(lastCtx.comp)), sfxB = lastCtx.gains.find(g => g.outs.includes(mg) && g.outs.length === 1 && lastCtx.gains.some(h => h.outs.includes(g) && h.gain.value < 0.6 && h.gain.value > 0.2));
+    const vb = sfxB && lastCtx.gains.find(h => h.outs.includes(sfxB) && h.gain.value < 0.6 && h.gain.value > 0.2);
+    ok(!!vb && vb.gain.value <= 0.45, 'voice bus feeds the sfx bus at <= 0.45 (' + (vb && vb.gain.value) + ')');
+    // suspended context: no voice, tries to resume
+    flush(); lastCtx.state = 'suspended'; lastCtx.currentTime += 3; ok(V.voice('umbra', 'jump') === false, 'no voice while suspended'); ok(lastCtx.state === 'running', 'voice() kicks resume');
+    V.suspend(); lastCtx.currentTime += 3; ok(V.voice('umbra', 'jump') === false, 'no voice while app paused'); V.resume(); lastCtx.state = 'running';
+    lastCtx.currentTime += 3; ok(V.voice('umbra', 'jump') === true, 'voice after resume'); flush();
+  }
 
   // 3) Old iOS: no StereoPanner (PannerNode fallback) and no panner at all
   class OldCtx extends FakeCtx { }
