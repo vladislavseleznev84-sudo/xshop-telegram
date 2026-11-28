@@ -66,6 +66,7 @@ class World {
   }
 
   // ───────── helpers ─────────
+  blooms() { return this.ghosts.reduce((n, g) => n + (g.perm && g.grow >= 1 ? 40 : 0), 0); }
   get a() { return this.chars[this.active]; }
   get p() { return this.chars[1 - this.active]; }
   cx(c) { return c.x + c.w / 2; }

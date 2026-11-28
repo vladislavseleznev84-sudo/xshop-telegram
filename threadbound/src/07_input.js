@@ -19,6 +19,9 @@ const TBInput = {
   set followPressed(v) { this._flag(16, v); },
   get pausePressed() { this._pr |= 32; return (this._pf & 32) !== 0; },
   set pausePressed(v) { this._flag(32, v); },
+  get hintPressed() { this._pr |= 128; return (this._pf & 128) !== 0; },
+  set hintPressed(v) { this._flag(128, v); },
+  hintGlow: 0, hintX: 0, hintY: 0, hintR: 20,
   get anyTapPressed() { this._pr |= 64; return (this._pf & 64) !== 0; },
   set anyTapPressed(v) { this._flag(64, v); },
   _flag(b, v) { if (v) { this._pf |= b; this._page = 0; } else this._pf &= ~b; },
@@ -229,6 +232,7 @@ const TBInput = {
     this.pauseR = 24;
     this.pauseX = w - mx - this.pauseR;
     this.pauseY = 14 + this.pauseR;
+    this.hintR = 20; this.hintX = this.pauseX; this.hintY = this.pauseY + this.pauseR + 10 + this.hintR;
     this._lw = this.W; this._lh = this.H; this._lsc = s.scale; this._llh = lh;
   },
   _clamp(v, a, b) { return b < a ? (a + b) * 0.5 : (v < a ? a : (v > b ? b : v)); },
@@ -320,6 +324,7 @@ const TBInput = {
       else if (c === 'Tab' || c === 'KeyR') this.swapPressed = true;
       else if (c === 'KeyF') this.followPressed = true;
       else if (c === 'Escape' || c === 'KeyP') this.pausePressed = true;
+      else if (c === 'KeyH') this.hintPressed = true;
     }
     if (c) this._keys[c] = down;
     this._recalc();
@@ -350,6 +355,10 @@ const TBInput = {
     return best;
   },
   _inEditBar(x, y) { return y < 84 && Math.abs(x - this.W * 0.5) <= 205; }, // game's Done/Reset panel
+  _onHint(x, y, extra) {
+    const dx = x - this.hintX, dy = y - this.hintY, r = this.hintR + extra;
+    return dx * dx + dy * dy <= r * r;
+  },
   _onPause(x, y, extra) {
     const dx = x - this.pauseX, dy = y - this.pauseY, r = this.pauseR + extra;
     return dx * dx + dy * dy <= r * r;
@@ -377,6 +386,7 @@ const TBInput = {
       return;
     }
     if (this._onPause(x, y, 6)) { sl.kind = 4; this._recalc(); return; } // fires on release
+    if (this._onHint(x, y, 6)) { sl.kind = 7; this._recalc(); return; } // fires on release
     const it = this._hitItem(x, y, false);
     if (it >= 0) {
       sl.kind = 2; sl.item = it; // bound to this button until released; sliding never presses others
@@ -454,6 +464,7 @@ const TBInput = {
         if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { if (r.onTap) r.onTap(); break; }
       }
     } else if (kind === 4 && !cancel && this._onPause(x, y, 14)) this.pausePressed = true;
+    else if (kind === 7 && !cancel && this._onHint(x, y, 14)) this.hintPressed = true;
     this._freeSlot(sl, false);
     this._recalc();
     if (kind === 3 && this.onRelease) this.onRelease();
@@ -532,6 +543,17 @@ const TBInput = {
     ctx.fillRect(this.pauseX - pk * 0.75 - pk * 0.35, this.pauseY - pk, pk * 0.7, pk * 2);
     ctx.fillRect(this.pauseX + pk * 0.75 - pk * 0.35, this.pauseY - pk, pk * 0.7, pk * 2);
 
+    // hint (lightbulb) — pulses when the game thinks the player is stuck
+    if (!edit) {
+      const g = this.hintGlow || 0, hx = this.hintX, hy = this.hintY, hr = this.hintR; const pul = g * (0.5 + 0.5 * Math.sin(Date.now() / 220));
+      ctx.globalAlpha = op * (0.55 + 0.45 * g);
+      if (g > 0.01) { ctx.beginPath(); ctx.arc(hx, hy, hr * (1.15 + 0.35 * pul), 0, TAU); ctx.fillStyle = `rgba(255,214,110,${0.25 * g + 0.2 * pul})`; ctx.fill(); }
+      ctx.beginPath(); ctx.arc(hx, hy, hr * 0.85, 0, TAU); ctx.fillStyle = g > 0.01 ? 'rgba(60,40,6,0.55)' : 'rgba(10,14,26,0.42)'; ctx.fill();
+      ctx.lineWidth = 1.4; ctx.strokeStyle = g > 0.01 ? '#ffd76a' : 'rgba(255,255,255,0.5)'; ctx.stroke();
+      // bulb icon
+      ctx.fillStyle = g > 0.01 ? '#ffe9a0' : 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(hx, hy - hr * 0.12, hr * 0.34, 0, TAU); ctx.fill();
+      ctx.fillRect(hx - hr * 0.17, hy + hr * 0.18, hr * 0.34, hr * 0.16); ctx.fillRect(hx - hr * 0.12, hy + hr * 0.38, hr * 0.24, hr * 0.1);
+    }
     if (edit) ctx.setLineDash(this._noDash);
     ctx.restore();
   },

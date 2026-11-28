@@ -129,6 +129,18 @@ function buildLevel1() {
   const start = { sol: { x: 6 * TS, y: 149 * TS }, umbra: { x: 8.5 * TS, y: 149 * TS } };
   return { id: 1, W, H, tiles, ents, start, name: 'Забытая шахта', biome: 'cave', zoneSet: 'cave', startRow: 150, exitRow: 13,
     // things the reachability bot cannot simulate: [fromX, floorRow, toX, floorRow, why]
+    // contextual hints (zone = tile rect of the ACTIVE hero; text/target/who may be functions of the world; text null = skip)
+    hints: [
+      { zone: [30, 144, 40, 150], who: 'sol', target: [37, 146], text: 'Умбра не допрыгнет до уступа. Запрыгни наверх Соль, встань у края и ДЕРЖИ кнопку нити (лупа): она подтянет Умбру.' },
+      { zone: [41, 118, 57, 127], who: 'umbra', target: [44, 126], text: (w) => (w.ch.door4 ? null : 'Плита открывает дверь, пока на ней стоят. Встань Умброй на плиту (⇄ — смена героя), нажми ◉ «ждать», верни Соль и пройди в дверь.') },
+      { zone: [28, 118, 40, 127], who: 'sol', target: (w) => (w.levers.find((l) => l.ch === 'door4').on ? [35, 123] : [38, 126]), text: (w) => (w.levers.find((l) => l.ch === 'door4').on ? 'Дальше ступени вверх. Высокие — Соль запрыгивает и держит нить, Умбра подтягивается.' : 'Рычаг у двери: встань рядом и нажми кнопку нити — дверь откроется насовсем.') },
+      { zone: [12, 94, 40, 112], who: 'sol', text: (w) => (w.lanterns.filter((l) => l.ch === 'lamps6').every((l) => l.lit) ? 'Все огни горят: дверь справа открыта.' : 'Зажги три фонаря: Соль подходит и жмёт ✦. Верхний — по призрачным ступеням слева (✦ их проявляет).'),
+        target: (w) => { const un = w.lanterns.filter((l) => l.ch === 'lamps6' && !l.lit); if (!un.length) return [41, 110]; const a = w.a, ax = w.cx(a) / TS, ay = w.cy(a) / TS; un.sort((p, q) => Math.hypot(p.x - ax, p.y - ay) - Math.hypot(q.x - ax, q.y - ay)); return [un[0].x, un[0].y]; } },
+      { zone: [45, 76, 60, 112], who: (w) => (w.ch.lift7 ? null : 'umbra'), target: (w) => (w.ch.lift7 ? [46, 112] : (w.a.id === 'umbra' ? [58, 111] : [56, 110])), text: (w) => (w.lifts[0].py < 100 * 16 ? null : w.ch.lift7 ? 'Подъёмник пошёл: встаньте на него оба (яма слева на полу) и поднимитесь.' : 'Нажми ✦ у фиолетовых врат и сразу иди вправо. За вратами рычаг (кнопка нити). Соль оставь у врат.') },
+      { zone: [14, 48, 44, 74], who: (w) => (w.lanterns.some((l) => l.ch === 'lamps9' && l.id === 'c' && !l.lit) && !w.ch.gate9 ? 'umbra' : 'sol'),
+        text: (w) => { const un = w.lanterns.filter((l) => l.ch === 'lamps9' && !l.lit); if (!un.length) return 'Дверь света открыта: поднимайся по доскам к туннелю справа.'; if (un.some((l) => l.id === 'c') && !w.ch.gate9 && un.length === 1) return 'Умбра проходит врата (✦) и тянет рычаг внутри — тогда войдёт и Соль зажжёт последний фонарь.'; return 'Зажги три фонаря Солью (✦ рядом). Один — на уступе слева, один — за вратами справа.'; },
+        target: (w) => { const un = w.lanterns.filter((l) => l.ch === 'lamps9' && !l.lit); if (!un.length) return [48, 52]; if (!w.ch.gate9 && un.some((l) => l.id === 'c') && un.length === 1) return [40, 70]; const a = w.a, ax = w.cx(a) / TS, ay = w.cy(a) / TS; const o = un.filter((l) => l.id !== 'c' || w.ch.gate9); o.sort((p, q) => Math.hypot(p.x - ax, p.y - ay) - Math.hypot(q.x - ax, q.y - ay)); return o.length ? [o[0].x, o[0].y] : [40, 70]; } },
+    ],
     links: [[47, 113, 43, 89, 'lift'], [33, 150, 36, 147, 'hoist C2'], [37, 127, 35, 124, 'hoist C4 step 1'], [26, 116, 27, 113, 'hoist C4 last step']] };
 }
 LEVELS[0] = buildLevel1;

@@ -201,7 +201,7 @@ class Game {
   snapInput() {
     const I = TBInput, F = this.inpF || (this.inpF = {});
     F.jumpPressed = I.jumpPressed; F.interactPressed = I.interactPressed; F.abilityPressed = I.abilityPressed; F.swapPressed = I.swapPressed;
-    F.followPressed = I.followPressed; F.pausePressed = I.pausePressed; F.anyTapPressed = I.anyTapPressed;
+    F.followPressed = I.followPressed; F.pausePressed = I.pausePressed; F.anyTapPressed = I.anyTapPressed; F.hintPressed = I.hintPressed;
     return F;
   }
   setState(s) { this.state = s; TBInput.uiMode = (s !== 'play'); TBInput.hitUI = []; TBInput.editMode = false; }
@@ -241,14 +241,40 @@ class Game {
     // progress / achievements
     const row = w.cy(w.a) / TS; w.maxAlt = Math.max(w.maxAlt || 0, ((this.level.startRow || START_ROW) - row) * M_PER_TILE);
     if (w.maxAlt >= 100) this.unlock('hundred');
-    const prog = Math.round(w.maxAlt) + w.cpPos.id * 1000 + w.shardsGot.size;
-    if (prog !== this._prog) { this._prog = prog; this._idle = 0; } else this._idle = (this._idle || 0) + dt;
-    const HELP = this.level.help || (this.chapter === 1 ? CP_HELP : {}); this.helpHint = this._idle > 25 ? (HELP[w.cpPos.id] || null) : null;
+    this.updateHints(dt, w, first, F);
     this._autoT = (this._autoT || 0) + dt; if (this._autoT > 12) { this._autoT = 0; this.persist(); }
     for (const t of this.toasts) t.t += dt; this.toasts = this.toasts.filter((t) => t.t < t.dur);
     for (const s of this.subs) s.t += dt; this.subs = this.subs.filter((s) => s.t < s.dur);
     for (const b of this.bubbles) b.t += dt; this.bubbles = this.bubbles.filter((b) => b.t < b.dur);
     if (w.won && this.state === 'play') this.onWin();
+  }
+  // ───────── hints: weak text after 25 s, glowing bulb after 35 s, 3 escalating levels on tap (text → arrow → exact hero & target)
+  hintProgress(w) { return Math.round(w.maxAlt) + w.cpPos.id * 1000 + w.shardsGot.size * 7 + w.relicsGot.size * 30 + w.lanterns.filter((l) => l.lit).length * 50 + w.levers.filter((l) => l.on).length * 70 + w.plates.filter((p) => p.pressed).length * 3 + w.blooms(); }
+  updateHints(dt, w, first, F) {
+    const prog = this.hintProgress(w);
+    if (prog !== this._prog) { this._prog = prog; this._idle = 0; this._deathsAt = w.deaths; this._offered = false; this._autoShown = false; } else this._idle = (this._idle || 0) + dt;
+    const stuck = this._idle > 35 || (w.deaths - (this._deathsAt || 0)) >= 3;
+    const g = TBInput.hintGlow || 0; TBInput.hintGlow = clamp(g + (stuck ? 1 : -1) * dt * 2, 0, 1);
+    if (stuck && !this._offered && this.state === 'play') { this._offered = true; this.toasts.push({ title: 'Подсказка', text: 'Нажми лампочку', t: 0, dur: 3.6, small: true }); }
+    this.helpHint = this._idle > 25 ? (this.resolveHint().text || null) : null;
+    if (this._idle > 100 && !this._autoShown) { this._autoShown = true; this.showHint(true); }
+    if (first && F.hintPressed) this.showHint(false);
+    if (this.hintOv && this.t > this.hintOv.until) this.hintOv = null;
+  }
+  // what to tell the player right now: custom zone hints of the level first, then the checkpoint text; target = a custom point or the next checkpoint
+  resolveHint() {
+    const w = this.world, lv = this.level, a = w.a, tx = w.cx(a) / TS, ty = w.cy(a) / TS;
+    const val = (v) => (typeof v === 'function' ? v(w) : v);
+    for (const h of lv.hints || []) { const z = h.zone; if (tx >= z[0] && tx <= z[2] + 1 && ty >= z[1] && ty <= z[3] + 1) { const text = val(h.text); if (text === null || text === undefined) continue; return { text, target: val(h.target) || null, who: val(h.who) || null }; } }
+    const HELP = lv.help || (this.chapter === 1 ? CP_HELP : {}); const text = HELP[w.cpPos.id] || 'Поднимайся вверх. Осмотри платформы, таблички и фонари.';
+    const next = w.cps.filter((k) => k.id > w.cpPos.id).sort((p, q) => p.id - q.id)[0]; const tg = next ? [next.x, next.y] : (w.exit ? [w.exit.x, w.exit.y] : null);
+    return { text, target: tg, who: null };
+  }
+  showHint(auto) {
+    if (this.state !== 'play' || !this.world) return;
+    const cur = this.hintOv && this.t < this.hintOv.until ? this.hintOv.tier : 0; const tier = auto ? Math.max(1, cur) : Math.min(3, cur + 1);
+    const h = this.resolveHint(); this.hintOv = { tier, text: h.text, target: h.target, who: h.who, until: this.t + (tier === 1 ? 14 : 20), t0: this.t };
+    TBAudio.play('ui_ok', { pitch: 1.2, vol: 0.7 }); this.hintsUsed = (this.hintsUsed || 0) + 1;
   }
   _idleAnim(c, dt) { c.animT += dt; c.anim = 'idle'; }
   menuCam(dt) {

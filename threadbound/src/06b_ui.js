@@ -89,8 +89,9 @@ Object.assign(Game.prototype, {
       // ability cooldown arc
       if (TBInput.touchMode && TBInput.br) { const bx = TBInput.bx[2], by = TBInput.by[2], br = TBInput.br[2]; const a = w.a; if (a.abilCD > 0) { const k = a.abilCD / (a.id === 'sol' ? 1.2 : 3.2); h.beginPath(); h.arc(bx, by, br + 3, -Math.PI / 2, -Math.PI / 2 + 6.283 * k); h.lineWidth = 4; h.strokeStyle = 'rgba(255,255,255,0.7)'; h.stroke(); } }
       // hint
-      const hintTxt = w.hint || this.helpHint; if (hintTxt && this.state === 'play') { const txt = hintTxt; h.font = `600 ${15 * u}px ${UIF}`; const maxW = Math.min(W * 0.5, 470); const lines = this.wrap(h, txt, maxW - 28); const bh = lines.length * 20 * u + 16; const by = 62 * u; if (this._hintTxt !== txt) { this._hintTxt = txt; this._hintA = 0; } this._hintA = Math.min(1, (this._hintA || 0) + 0.06); h.globalAlpha = this._hintA;
+      const hv = this.hintOv; const hintTxt = hv ? null : (w.hint || this.helpHint); if (hintTxt && this.state === 'play') { const txt = hintTxt; h.font = `600 ${15 * u}px ${UIF}`; const maxW = Math.min(W * 0.5, 470); const lines = this.wrap(h, txt, maxW - 28); const bh = lines.length * 20 * u + 16; const by = 62 * u; if (this._hintTxt !== txt) { this._hintTxt = txt; this._hintA = 0; } this._hintA = Math.min(1, (this._hintA || 0) + 0.06); h.globalAlpha = this._hintA;
         rr(h, W / 2 - maxW / 2, by, maxW, bh, 12); h.fillStyle = 'rgba(16,8,30,0.8)'; h.fill(); h.lineWidth = 1.5; h.strokeStyle = 'rgba(255,214,150,0.45)'; h.stroke(); lines.forEach((l, i) => this.T(l, W / 2, by + 16 * u + i * 20 * u, 15 * u, '#ffeccc', 'center', 600)); h.globalAlpha = 1; } else this._hintTxt = null;
+      if (hv && this.state === 'play') this.drawHintOverlay(h, W, H, u, hv);
       // subtitles
       for (const sb of this.subs) { const a = clamp(Math.min(sb.t / 0.6, (sb.dur - sb.t) / 0.8), 0, 1); h.globalAlpha = a; this.T(sb.text, W / 2, H * 0.36, 20 * u, sb.col || '#fff2d6', 'center', 600); h.globalAlpha = 1; }
       // bubbles
@@ -105,6 +106,29 @@ Object.assign(Game.prototype, {
       this.btn('Готово', rects.done.x, rects.done.y, rects.done.w, rects.done.h, () => {}, { noHit: true, size: 16 }); this.btn('Сбросить', rects.reset.x, rects.reset.y, rects.reset.w, rects.reset.h, () => {}, { noHit: true, size: 16 });
       if (this.inpF && this.inpF.anyTapPressed) { this.inpF.anyTapPressed = false; const p = TBInput.pointer; const inR = (r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; if (inR(rects.done)) { TBInput.save(); this.setState('settings'); TBInput.forceShow = false; } else if (inR(rects.reset)) { TBInput.reset(); } }
     }
+  },
+  drawHintOverlay(h, W, H, u, hv) {
+    const w = this.world, age = this.t - hv.t0, a = clamp(Math.min(age / 0.25, (hv.until - this.t) / 0.6), 0, 1); h.globalAlpha = a;
+    const act = w.a.id, who = hv.who, wrongHero = hv.tier >= 2 && who && act !== who;
+    const wn = who === 'umbra' ? 'Умбру' : 'Соль'; let txt = hv.text; if (who && act !== who) txt = `Смени героя на ${wn} (кнопка ⇄). ` + txt; else if (who && hv.tier >= 3) txt = `Играй за ${wn}. ` + txt;
+    h.font = `600 ${15 * u}px ${UIF}`; const maxW = Math.min(W * 0.5, 450), lines = this.wrap(h, txt, maxW - 64), bh = lines.length * 20 * u + 34 * u, bx = W / 2 - maxW / 2 - 10, by = H - bh - 14 * u;
+    rr(h, bx, by, maxW, bh, 14); h.fillStyle = 'rgba(40,26,6,0.9)'; h.fill(); h.lineWidth = 2; h.strokeStyle = '#ffd76a'; h.stroke();
+    // bulb + tier dots
+    h.fillStyle = '#ffe9a0'; h.beginPath(); h.arc(bx + 26, by + 22 * u, 9 * u, 0, 6.283); h.fill(); h.fillRect(bx + 22, by + 30 * u, 8, 4); h.fillRect(bx + 23, by + 35 * u, 6, 2);
+    for (let i = 1; i <= 3; i++) { h.beginPath(); h.arc(bx + 18 + i * 9, by + bh - 12 * u, 3, 0, 6.283); h.fillStyle = i <= hv.tier ? '#ffd76a' : 'rgba(255,255,255,0.25)'; h.fill(); }
+    this.T(hv.tier < 3 ? 'нажми лампочку ещё раз — точнее' : 'самая точная подсказка', bx + maxW - 14, by + bh - 12 * u, 11 * u, 'rgba(255,225,160,0.75)', 'right', 500);
+    lines.forEach((l, i) => this.T(l, bx + 50, by + 18 * u + i * 20 * u, 15 * u, '#fff0cc', 'left', 600));
+    // pointer to the target (from level 2 of the hint on)
+    if (hv.tier >= 2 && hv.target) {
+      const tp = this.w2s(hv.target[0] * TS + 8, hv.target[1] * TS + 8), m = 56, pul = 0.5 + 0.5 * Math.sin(this.t * 5);
+      const inside = tp.x > m && tp.x < W - m && tp.y > m + 20 && tp.y < by - 20;
+      h.strokeStyle = '#ffd76a'; h.fillStyle = '#ffd76a';
+      if (inside) { h.lineWidth = 3; h.beginPath(); h.arc(tp.x, tp.y, 20 + 6 * pul, 0, 6.283); h.stroke(); h.globalAlpha = a * 0.25; h.beginPath(); h.arc(tp.x, tp.y, 14, 0, 6.283); h.fill(); h.globalAlpha = a; const ay = tp.y - 40 - 6 * pul; h.beginPath(); h.moveTo(tp.x, ay + 14); h.lineTo(tp.x - 10, ay); h.lineTo(tp.x + 10, ay); h.closePath(); h.fill(); }
+      else { const cx = W / 2, cy = H / 2, dx = tp.x - cx, dy = tp.y - cy, k = Math.min((W / 2 - 46) / (Math.abs(dx) || 1), (H / 2 - 46) / (Math.abs(dy) || 1)), px = cx + dx * k, py = cy + dy * k, ang = Math.atan2(dy, dx); h.save(); h.translate(px, py); h.rotate(ang); h.beginPath(); h.moveTo(16 + 4 * pul, 0); h.lineTo(-10, -12); h.lineTo(-4, 0); h.lineTo(-10, 12); h.closePath(); h.fill(); h.restore(); const meters = Math.round(Math.hypot(hv.target[0] * TS + 8 - w.cx(w.a), hv.target[1] * TS + 8 - w.cy(w.a)) / TS * 0.9); this.T(meters + ' м', px - Math.cos(ang) * 30, py - Math.sin(ang) * 30, 13, '#ffe9a0', 'center', 700); }
+    }
+    // tier 3: point at the swap button when the other hero is needed
+    if (wrongHero && TBInput.touchMode && TBInput.br) { const bx2 = TBInput.bx[3], by2 = TBInput.by[3], br = TBInput.br[3], pu = 0.5 + 0.5 * Math.sin(this.t * 6); h.lineWidth = 3; h.strokeStyle = '#ffd76a'; h.beginPath(); h.arc(bx2, by2, br + 5 + 5 * pu, 0, 6.283); h.stroke(); }
+    h.globalAlpha = 1;
   },
   wrap(h, text, maxW) { const words = text.split(' '); const lines = []; let cur = ''; for (const wd of words) { const t = cur ? cur + ' ' + wd : wd; if (h.measureText(t).width > maxW && cur) { lines.push(cur); cur = wd; } else cur = t; } if (cur) lines.push(cur); return lines; },
   drawBubble(h, b, u) {
